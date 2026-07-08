@@ -26,13 +26,17 @@ pub struct MpvStatus {
     current_time: f64,
     duration: f64,
     volume: f64,
+    speed: f64,
+    width: Option<f64>,
+    height: Option<f64>,
     path: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
 struct MpvResponse {
     data: Option<Value>,
-    error: String,
+    #[serde(default)]
+    error: Option<String>,
     request_id: Option<u64>,
 }
 
@@ -56,7 +60,11 @@ impl Default for MpvController {
 static MPV: OnceLock<Mutex<MpvController>> = OnceLock::new();
 
 #[tauri::command]
-pub fn mpv_open_media<R: Runtime>(app: AppHandle<R>, path: String) -> CommandResult<MpvStatus> {
+pub fn mpv_open_media<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+    start_seconds: Option<f64>,
+) -> CommandResult<MpvStatus> {
     let media_path = normalize_existing_file(&path)?;
     app.asset_protocol_scope()
         .allow_file(&media_path)
@@ -66,6 +74,21 @@ pub fn mpv_open_media<R: Runtime>(app: AppHandle<R>, path: String) -> CommandRes
     mpv.ensure_running()?;
     mpv.command(json!(["loadfile", display_path(&media_path), "replace"]))?;
     mpv.command(json!(["set_property", "pause", false]))?;
+
+    // 이어보기: 파일 로드가 끝날 때까지 잠시 재시도하며 저장된 위치로 이동한다 (best effort).
+    if let Some(start) = start_seconds.filter(|seconds| *seconds > 0.0) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if mpv
+                .command(json!(["set_property", "time-pos", start]))
+                .is_ok()
+            {
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
     mpv.status()
 }
 
@@ -107,6 +130,14 @@ pub fn mpv_set_volume(volume: f64) -> CommandResult<MpvStatus> {
     let mut mpv = controller()?;
     mpv.ensure_running()?;
     mpv.command(json!(["set_property", "volume", volume.clamp(0.0, 100.0)]))?;
+    mpv.status()
+}
+
+#[tauri::command]
+pub fn mpv_set_speed(speed: f64) -> CommandResult<MpvStatus> {
+    let mut mpv = controller()?;
+    mpv.ensure_running()?;
+    mpv.command(json!(["set_property", "speed", speed.clamp(0.25, 4.0)]))?;
     mpv.status()
 }
 
@@ -237,22 +268,30 @@ impl MpvController {
                 return Err("mpv IPC 응답이 비어 있습니다.".to_string());
             }
 
-            let response =
-                serde_json::from_str::<MpvResponse>(&line).map_err(|error| error.to_string())?;
+            let response = match serde_json::from_str::<MpvResponse>(&line) {
+                Ok(response) => response,
+                Err(_) => continue,
+            };
             if response.request_id != Some(request_id) {
                 continue;
             }
 
-            if response.error != "success" {
-                return Err(format!("mpv command failed: {}", response.error));
+            match response.error.as_deref() {
+                Some("success") => return Ok(response.data),
+                Some(other) => return Err(format!("mpv command failed: {}", other)),
+                None => continue,
             }
-
-            return Ok(response.data);
         }
     }
 
     fn get_property(&mut self, name: &str) -> CommandResult<Option<Value>> {
-        self.command(json!(["get_property", name]))
+        // 파일 로드 직후 등 속성이 아직 없을 때는 에러 대신 None을 돌려줘
+        // status() 전체(및 프론트엔드 폴링)가 실패하지 않도록 한다.
+        match self.command(json!(["get_property", name])) {
+            Ok(value) => Ok(value),
+            Err(error) if error.contains("property unavailable") => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     fn status(&mut self) -> CommandResult<MpvStatus> {
@@ -276,6 +315,16 @@ impl MpvController {
             .get_property("volume")?
             .and_then(|value| value.as_f64())
             .unwrap_or(100.0);
+        let speed = self
+            .get_property("speed")?
+            .and_then(|value| value.as_f64())
+            .unwrap_or(1.0);
+        let width = self
+            .get_property("video-params/w")?
+            .and_then(|value| value.as_f64());
+        let height = self
+            .get_property("video-params/h")?
+            .and_then(|value| value.as_f64());
         let path = self
             .get_property("path")?
             .and_then(|value| value.as_str().map(str::to_string));
@@ -286,6 +335,9 @@ impl MpvController {
             current_time,
             duration,
             volume,
+            speed,
+            width,
+            height,
             path,
         })
     }

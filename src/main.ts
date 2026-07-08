@@ -1,6 +1,7 @@
 import './style.css';
 
 import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
 
@@ -21,6 +22,7 @@ type PreparedMedia = {
   displayName: string;
   recentFiles: RecentMediaItem[];
   subtitles: SubtitleCandidate[];
+  resumePosition: number | null;
 };
 
 type SubtitlePayload = {
@@ -45,6 +47,9 @@ type MpvStatus = {
   currentTime: number;
   duration: number;
   volume: number;
+  speed: number;
+  width: number | null;
+  height: number | null;
   path: string | null;
 };
 
@@ -57,6 +62,7 @@ type AppState = {
   duration: number;
   volume: number;
   previousVolume: number;
+  speed: number;
   isFullscreen: boolean;
   isLoadingMedia: boolean;
   isLoadingSubtitle: boolean;
@@ -91,6 +97,11 @@ const SUBTITLE_FILTER_EXTENSIONS = ['srt', 'ass', 'ssa', 'vtt'];
 const SEEK_SECONDS = 5;
 const VOLUME_STEP = 5;
 const FULLSCREEN_CONTROL_HIDE_MS = 2000;
+const SPEED_PRESETS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const SPEED_MIN = 0.25;
+const SPEED_MAX = 3;
+const SPEED_STEP = 0.25;
+const POSITION_SAVE_INTERVAL_MS = 5000;
 
 const I18N = {
   ko: {
@@ -127,6 +138,7 @@ const I18N = {
     mute: '음소거',
     unmute: '음소거 해제',
     volume: '볼륨',
+    playbackSpeed: '재생 속도',
     recentFiles: '최근 파일',
     refresh: '새로고침',
     subtitles: '자막',
@@ -136,6 +148,7 @@ const I18N = {
     keyFullscreen: '전체화면',
     keySeek: '-5초 / +5초',
     keyVolume: '볼륨 조절',
+    keySpeed: '재생 속도',
     keyEsc: '전체화면 해제',
     recentEmpty: '최근에 연 파일이 없습니다.',
     subtitleNone: '자동 탐지된 자막이 없습니다.',
@@ -198,6 +211,7 @@ const I18N = {
     mute: 'Mute',
     unmute: 'Unmute',
     volume: 'Volume',
+    playbackSpeed: 'Playback speed',
     recentFiles: 'Recent Files',
     refresh: 'Refresh',
     subtitles: 'Subtitles',
@@ -207,6 +221,7 @@ const I18N = {
     keyFullscreen: 'Fullscreen',
     keySeek: '-5s / +5s',
     keyVolume: 'Adjust volume',
+    keySpeed: 'Playback speed',
     keyEsc: 'Exit fullscreen',
     recentEmpty: 'No recent files.',
     subtitleNone: 'No auto-detected subtitles.',
@@ -246,6 +261,7 @@ const state: AppState = {
   duration: 0,
   volume: 72,
   previousVolume: 72,
+  speed: 1,
   isFullscreen: false,
   isLoadingMedia: false,
   isLoadingSubtitle: false,
@@ -265,6 +281,9 @@ let activeSubtitleUrl: string | null = null;
 let fullscreenControlTimer: number | null = null;
 let playbackStatusTimer: number | null = null;
 let areFullscreenControlsVisible = false;
+let isTimelineScrubbing = false;
+let lastPositionSaveMs = 0;
+let statusNoticeUntilMs = 0;
 const appWindow = getCurrentWindow();
 
 const app = document.querySelector<HTMLDivElement>('#app');
@@ -323,6 +342,10 @@ app.innerHTML = `
             </div>
           </div>
 
+          <div class="mixer-meter" id="mixer-meter" aria-hidden="true">
+            <div class="mixer-meter-bars" id="mixer-meter-bars"></div>
+          </div>
+
           <div class="timeline-block">
             <input id="timeline" class="timeline" type="range" min="0" max="1000" value="0" step="1" />
             <div class="timeline-meta">
@@ -356,6 +379,7 @@ app.innerHTML = `
                 <span class="sr-only">5초 앞으로</span>
               </button>
               <button class="control-button subtle" id="open-subtitle-manual" type="button">자막 선택</button>
+              <button class="control-button subtle" id="speed-button" type="button" aria-label="재생 속도" title="재생 속도">1×</button>
             </div>
 
             <div class="volume-block">
@@ -451,6 +475,8 @@ const durationTimeLabel = getRequiredElement<HTMLElement>('duration-time');
 const timeline = getRequiredElement<HTMLInputElement>('timeline');
 const volumeSlider = getRequiredElement<HTMLInputElement>('volume-slider');
 const volumeValue = getRequiredElement<HTMLElement>('volume-value');
+const mixerMeter = getRequiredElement<HTMLDivElement>('mixer-meter');
+const mixerMeterBars = getRequiredElement<HTMLDivElement>('mixer-meter-bars');
 const recentList = getRequiredElement<HTMLDivElement>('recent-list');
 const subtitleList = getRequiredElement<HTMLDivElement>('subtitle-list');
 const subtitleCaption = getRequiredElement<HTMLElement>('subtitle-caption');
@@ -467,6 +493,7 @@ const playIcon = getRequiredElement<HTMLSpanElement>('play-icon');
 const muteButton = getRequiredElement<HTMLButtonElement>('toggle-mute');
 const muteIcon = getRequiredElement<HTMLSpanElement>('mute-icon');
 const fullscreenButton = getRequiredElement<HTMLButtonElement>('toggle-fullscreen-top');
+const speedButton = getRequiredElement<HTMLButtonElement>('speed-button');
 
 const controls = {
   toggleLanguage: getRequiredElement<HTMLButtonElement>('toggle-language'),
@@ -513,6 +540,7 @@ async function bootstrap(): Promise<void> {
   }
   await syncWindowTitle();
   await refreshRecentFiles();
+  buildMixerMeter();
   updateUi();
   if (state.isFirstRun) {
     showLanguageModal();
@@ -586,7 +614,10 @@ function bindEvents(): void {
   });
 
   controls.closeWindow.addEventListener('click', () => {
-    void invoke('close_window');
+    void (async () => {
+      await savePlaybackPositionNow();
+      await invoke('close_window');
+    })();
   });
 
   controls.togglePlay.addEventListener('click', () => {
@@ -674,18 +705,37 @@ function bindEvents(): void {
     }
   });
 
+  // 드래그 중에는 미리보기 시간만 갱신하고, 놓는 순간(change)에 한 번만 탐색한다.
+  // 폴링이 슬라이더를 되돌리는 문제와 input마다 IPC를 보내는 문제를 함께 막는다.
   timeline.addEventListener('input', () => {
-    const ratio = Number(timeline.value) / 1000;
-    const nextTime = state.duration * ratio;
+    if (!state.mediaPath || state.duration <= 0) {
+      return;
+    }
+
+    isTimelineScrubbing = true;
+    const nextTime = state.duration * (Number(timeline.value) / 1000);
     if (Number.isFinite(nextTime)) {
+      currentTimeLabel.textContent = formatTime(nextTime);
+    }
+  });
+
+  timeline.addEventListener('change', () => {
+    const wasScrubbing = isTimelineScrubbing;
+    isTimelineScrubbing = false;
+    const nextTime = state.duration * (Number(timeline.value) / 1000);
+    if (wasScrubbing && state.mediaPath && Number.isFinite(nextTime)) {
       state.currentTime = nextTime;
       void seekAbsolute(nextTime);
-      updateUi();
     }
+    updateUi();
   });
 
   volumeSlider.addEventListener('input', () => {
     void setVolume(Number(volumeSlider.value));
+  });
+
+  speedButton.addEventListener('click', () => {
+    cycleSpeed();
   });
 
   recentList.addEventListener('click', (event) => {
@@ -754,6 +804,14 @@ function bindEvents(): void {
         event.preventDefault();
         void setVolume(state.volume - VOLUME_STEP);
         break;
+      case '[':
+        event.preventDefault();
+        void setSpeed(state.speed - SPEED_STEP);
+        break;
+      case ']':
+        event.preventDefault();
+        void setSpeed(state.speed + SPEED_STEP);
+        break;
       case 'f':
       case 'F':
       case 'Enter':
@@ -771,7 +829,35 @@ function bindEvents(): void {
   });
 
   window.addEventListener('beforeunload', () => {
+    void savePlaybackPositionNow();
     releaseSubtitleUrl();
+  });
+
+  void getCurrentWebview().onDragDropEvent((event) => {
+    if (event.payload.type !== 'drop') {
+      return;
+    }
+
+    const paths = event.payload.paths;
+    if (!paths || paths.length === 0) {
+      return;
+    }
+
+    const videoPath = paths.find((path) => hasExtension(path, VIDEO_FILTER_EXTENSIONS));
+    if (videoPath) {
+      void openPreparedMedia(videoPath);
+      return;
+    }
+
+    const subtitlePath = paths.find((path) => hasExtension(path, SUBTITLE_FILTER_EXTENSIONS));
+    if (subtitlePath) {
+      if (!state.mediaPath) {
+        state.errorMessage = t('openSubtitleAfterMedia');
+        updateUi();
+        return;
+      }
+      void loadSubtitle(subtitlePath, true);
+    }
   });
 }
 
@@ -866,10 +952,31 @@ async function openPreparedMedia(path: string): Promise<void> {
   updateUi();
 
   try {
+    // 다른 파일로 넘어가기 전에 현재 파일의 재생 위치를 저장한다.
+    await savePlaybackPositionNow();
+
     const prepared = await invoke<PreparedMedia>('prepare_media', { path });
     applyPreparedMedia(prepared);
-    const status = await invoke<MpvStatus>('mpv_open_media', { path: prepared.path });
+
+    const desiredVolume = state.volume;
+    await invoke<MpvStatus>('mpv_open_media', {
+      path: prepared.path,
+      startSeconds: prepared.resumePosition ?? null,
+    });
+    // mpv는 볼륨 100으로 시작하므로 UI 볼륨을 즉시 반영한다.
+    const status = await invoke<MpvStatus>('mpv_set_volume', { volume: desiredVolume });
     applyMpvStatus(status);
+
+    if (prepared.resumePosition !== null && prepared.resumePosition > 0) {
+      state.statusMessage = formatResumeNotice(prepared.resumePosition);
+      statusNoticeUntilMs = Date.now() + 4000;
+    }
+
+    // loadfile보다 sub-add가 먼저 도착하는 레이스를 막기 위해 열기 완료 후 자막을 적용한다.
+    if (prepared.subtitles.length > 0) {
+      await loadSubtitle(prepared.subtitles[0].path, false);
+    }
+
     startPlaybackStatusPolling();
   } catch (error) {
     state.errorMessage = getErrorMessage(error, t('openFileFailed'));
@@ -903,10 +1010,6 @@ function applyPreparedMedia(prepared: PreparedMedia): void {
 
   resetVideoPresentation();
   clearNativeTracks();
-
-  if (prepared.subtitles.length > 0) {
-    void loadSubtitle(prepared.subtitles[0].path, false);
-  }
 }
 
 async function loadSubtitle(path: string, announceManualChoice: boolean): Promise<void> {
@@ -1030,6 +1133,85 @@ async function setVolume(nextVolume: number): Promise<void> {
   }
 }
 
+async function setSpeed(nextSpeed: number): Promise<void> {
+  const clamped = clamp(Math.round(nextSpeed * 100) / 100, SPEED_MIN, SPEED_MAX);
+  if (!state.mediaPath) {
+    state.speed = clamped;
+    updateUi();
+    return;
+  }
+
+  try {
+    const status = await invoke<MpvStatus>('mpv_set_speed', { speed: clamped });
+    applyMpvStatus(status);
+  } catch (error) {
+    setPlaybackError(error);
+  }
+}
+
+function cycleSpeed(): void {
+  const index = SPEED_PRESETS.findIndex((preset) => Math.abs(preset - state.speed) < 0.001);
+  const next = index === -1 ? 1 : SPEED_PRESETS[(index + 1) % SPEED_PRESETS.length];
+  void setSpeed(next);
+}
+
+function formatSpeed(speed: number): string {
+  return `${Math.round(speed * 100) / 100}×`;
+}
+
+function maybeSavePlaybackPosition(): void {
+  if (!state.mediaPath || state.duration <= 0) {
+    return;
+  }
+
+  const now = Date.now();
+  if (now - lastPositionSaveMs < POSITION_SAVE_INTERVAL_MS) {
+    return;
+  }
+
+  lastPositionSaveMs = now;
+  void invoke('save_playback_position', {
+    path: state.mediaPath,
+    seconds: state.currentTime,
+    duration: state.duration,
+  }).catch(() => undefined);
+}
+
+async function savePlaybackPositionNow(): Promise<void> {
+  if (!state.mediaPath || state.duration <= 0) {
+    return;
+  }
+
+  lastPositionSaveMs = Date.now();
+  try {
+    await invoke('save_playback_position', {
+      path: state.mediaPath,
+      seconds: state.currentTime,
+      duration: state.duration,
+    });
+  } catch {
+    // 위치 저장은 best effort로 처리한다.
+  }
+}
+
+function formatResumeNotice(seconds: number): string {
+  if (state.language === 'ko') {
+    return `${formatTime(seconds)}부터 이어서 재생합니다.`;
+  }
+
+  return `Resumed from ${formatTime(seconds)}.`;
+}
+
+function hasExtension(path: string, extensions: readonly string[]): boolean {
+  const dotIndex = path.lastIndexOf('.');
+  if (dotIndex < 0) {
+    return false;
+  }
+
+  const extension = path.slice(dotIndex + 1).toLowerCase();
+  return extensions.includes(extension);
+}
+
 async function toggleFullscreen(): Promise<void> {
   await setFullscreen(!state.isFullscreen);
 }
@@ -1132,12 +1314,13 @@ function applyMpvStatus(status: MpvStatus): void {
   state.currentTime = Number.isFinite(status.currentTime) ? status.currentTime : 0;
   state.duration = Number.isFinite(status.duration) ? status.duration : 0;
   state.volume = clamp(Math.round(status.volume), 0, 100);
+  state.speed = status.speed > 0 ? Math.round(status.speed * 100) / 100 : 1;
   if (state.volume > 0) {
     state.previousVolume = state.volume;
   }
   volumeSlider.value = String(state.volume);
 
-  if (state.mediaPath) {
+  if (state.mediaPath && Date.now() >= statusNoticeUntilMs) {
     if (state.duration > 0 && state.currentTime >= state.duration - 0.25 && !state.isPlaying) {
       state.statusMessage = t('ended');
     } else {
@@ -1145,9 +1328,11 @@ function applyMpvStatus(status: MpvStatus): void {
     }
   }
 
-  if (state.duration > 0) {
-    state.resolutionLabel = 'mpv';
+  if (status.width && status.height) {
+    state.resolutionLabel = `${Math.round(status.width)}×${Math.round(status.height)}`;
   }
+
+  maybeSavePlaybackPosition();
 
   if (state.isFullscreen && state.isPlaying) {
     showFullscreenControls(FULLSCREEN_CONTROL_HIDE_MS);
@@ -1191,6 +1376,72 @@ async function refreshRecentFiles(): Promise<void> {
   }
 }
 
+// 디지털믹서 입력 미터 스타일의 연출용 막대그래프.
+// 실제 오디오 데이터가 아니라 재생/볼륨 상태에 반응하는 애니메이션이다.
+const MIXER_BAR_COUNT = 28;
+const mixerLevels: number[] = new Array(MIXER_BAR_COUNT).fill(0);
+const mixerBarElements: HTMLSpanElement[] = [];
+let mixerRafId = 0;
+
+function buildMixerMeter(): void {
+  mixerMeterBars.innerHTML = '';
+  mixerBarElements.length = 0;
+  for (let i = 0; i < MIXER_BAR_COUNT; i += 1) {
+    const bar = document.createElement('span');
+    bar.className = 'mixer-bar';
+    mixerMeterBars.appendChild(bar);
+    mixerBarElements.push(bar);
+  }
+}
+
+function renderMixerFrame(): void {
+  if (mixerBarElements.length === 0) {
+    mixerRafId = 0;
+    return;
+  }
+  const active = state.isPlaying && state.volume > 0 && Boolean(state.mediaPath);
+  const gain = active ? state.volume / 100 : 0;
+  const now = performance.now() / 1000;
+
+  for (let i = 0; i < MIXER_BAR_COUNT; i += 1) {
+    let target: number;
+    if (active) {
+      // 여러 사인파를 겹쳐 채널별로 흔들리는 입력 신호처럼 보이게 한다.
+      const wobble =
+        0.5 +
+        0.3 * Math.sin(now * 6 + i * 0.7) +
+        0.2 * Math.sin(now * 11 + i * 1.9);
+      const jitter = 0.15 * Math.sin(now * 23 + i * 3.3);
+      target = clamp((wobble + jitter) * gain, 0.04, 1);
+    } else {
+      target = 0.02;
+    }
+    // 상승은 빠르게, 하강은 천천히 — VU 미터 감쇠 느낌.
+    const current = mixerLevels[i];
+    const smoothing = target > current ? 0.5 : 0.12;
+    const next = current + (target - current) * smoothing;
+    mixerLevels[i] = next;
+    mixerBarElements[i].style.transform = `scaleY(${Math.max(next, 0.02).toFixed(3)})`;
+  }
+
+  if (active) {
+    mixerRafId = requestAnimationFrame(renderMixerFrame);
+  } else {
+    mixerRafId = 0;
+  }
+}
+
+function updateMixerMeter(): void {
+  const active = state.isPlaying && state.volume > 0 && Boolean(state.mediaPath);
+  mixerMeter.classList.toggle('is-active', active);
+  if (active && mixerRafId === 0) {
+    mixerRafId = requestAnimationFrame(renderMixerFrame);
+  } else if (!active) {
+    // 정지 시 잔여 프레임을 한 번 렌더해 막대를 바닥으로 가라앉힌다.
+    renderMixerFrame();
+  }
+}
+
 function updateUi(): void {
   brandSubtitle.textContent = t('brandSubtitle');
   controls.toggleLanguage.textContent = t('languageButton');
@@ -1216,7 +1467,9 @@ function updateUi(): void {
   mediaStatus.textContent = state.statusMessage;
   resolutionPill.textContent = state.resolutionLabel;
   subtitlePill.textContent = state.currentSubtitlePath ? t('subtitleActive') : t('subtitleWaiting');
-  currentTimeLabel.textContent = formatTime(state.currentTime);
+  if (!isTimelineScrubbing) {
+    currentTimeLabel.textContent = formatTime(state.currentTime);
+  }
   durationTimeLabel.textContent = formatTime(state.duration);
   volumeValue.textContent = `${state.volume}%`;
   subtitleCaption.textContent = state.subtitleNotice;
@@ -1233,11 +1486,17 @@ function updateUi(): void {
   controls.seekForward.setAttribute('aria-label', t('seekForward'));
   controls.seekForward.title = t('seekForward');
   fullscreenButton.textContent = state.isFullscreen ? t('exitFullscreen') : t('fullscreen');
-  timeline.value =
-    state.duration > 0 ? String(Math.round((state.currentTime / state.duration) * 1000)) : '0';
+  speedButton.textContent = formatSpeed(state.speed);
+  speedButton.setAttribute('aria-label', t('playbackSpeed'));
+  speedButton.title = t('playbackSpeed');
+  if (!isTimelineScrubbing) {
+    timeline.value =
+      state.duration > 0 ? String(Math.round((state.currentTime / state.duration) * 1000)) : '0';
+  }
 
   shell.classList.toggle('is-fullscreen', state.isFullscreen);
   shell.classList.toggle('is-playing', state.isPlaying);
+  updateMixerMeter();
   updateFullscreenControlVisibility();
   shell.classList.remove('is-immersive-playback');
   emptyState.classList.toggle('hidden', Boolean(state.mediaPath));
@@ -1302,6 +1561,7 @@ function renderShortcutLabels(): void {
     ['Enter', t('keyFullscreen')],
     ['Left / Right', t('keySeek')],
     ['Up / Down', t('keyVolume')],
+    ['[ / ]', t('keySpeed')],
     ['F', t('keyFullscreen')],
     ['Esc', t('keyEsc')],
   ];

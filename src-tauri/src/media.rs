@@ -14,6 +14,7 @@ use tauri::{AppHandle, Manager, Runtime, Window};
 type CommandResult<T> = Result<T, String>;
 
 const MAX_RECENT_FILES: usize = 12;
+const MAX_POSITION_ENTRIES: usize = 300;
 const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,6 +40,7 @@ pub struct PreparedMedia {
     display_name: String,
     recent_files: Vec<RecentMediaItem>,
     subtitles: Vec<SubtitleCandidate>,
+    resume_position: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -55,6 +57,20 @@ pub struct SubtitlePayload {
 #[serde(rename_all = "camelCase")]
 struct RecentStore {
     items: Vec<RecentMediaItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PlaybackPosition {
+    path: String,
+    seconds: f64,
+    updated_at: u64,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PositionStore {
+    items: Vec<PlaybackPosition>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -114,12 +130,37 @@ pub fn prepare_media<R: Runtime>(app: AppHandle<R>, path: String) -> CommandResu
         },
     )?;
 
+    let resume_position = lookup_resume_position(&normalized_path);
+
     Ok(PreparedMedia {
         path: normalized_path,
         display_name,
         recent_files,
         subtitles,
+        resume_position,
     })
+}
+
+#[tauri::command]
+pub fn save_playback_position(path: String, seconds: f64, duration: f64) -> CommandResult<()> {
+    let mut store = load_positions()?;
+    store.items.retain(|item| item.path != path);
+
+    // 재생 초반이거나 끝까지 본 파일은 기록을 남기지 않아 다음에 처음부터 재생한다.
+    let near_end = duration > 0.0 && seconds >= (duration - 15.0).max(duration * 0.95);
+    if seconds > 10.0 && !near_end {
+        store.items.insert(
+            0,
+            PlaybackPosition {
+                path,
+                seconds,
+                updated_at: unix_timestamp_ms(),
+            },
+        );
+        store.items.truncate(MAX_POSITION_ENTRIES);
+    }
+
+    persist_positions(&store)
 }
 
 #[tauri::command]
@@ -168,9 +209,12 @@ pub fn set_window_title(window: Window, title: String) -> CommandResult<()> {
 }
 
 #[tauri::command]
-pub fn close_window(window: Window) -> CommandResult<()> {
+pub fn close_window<R: Runtime>(app: AppHandle<R>) -> CommandResult<()> {
+    // 단일 창 플레이어이므로 닫기 = 앱 종료. window.close() 대신 exit(0)을 써서
+    // 창만 사라지고 프로세스가 남는 상황을 원천적으로 막는다.
     crate::mpv::shutdown_mpv();
-    window.close().map_err(|error| error.to_string())
+    app.exit(0);
+    Ok(())
 }
 
 fn portable_data_dir() -> CommandResult<PathBuf> {
@@ -191,6 +235,36 @@ fn recent_store_path() -> CommandResult<PathBuf> {
 fn settings_path() -> CommandResult<PathBuf> {
     let directory = portable_data_dir()?;
     Ok(directory.join("settings.json"))
+}
+
+fn positions_path() -> CommandResult<PathBuf> {
+    let directory = portable_data_dir()?;
+    Ok(directory.join("playback-positions.json"))
+}
+
+fn load_positions() -> CommandResult<PositionStore> {
+    let path = positions_path()?;
+    if !path.exists() {
+        return Ok(PositionStore::default());
+    }
+
+    let raw = fs::read(&path).map_err(|error| error.to_string())?;
+    Ok(serde_json::from_slice::<PositionStore>(&raw).unwrap_or_default())
+}
+
+fn persist_positions(store: &PositionStore) -> CommandResult<()> {
+    let path = positions_path()?;
+    let json = serde_json::to_vec_pretty(store).map_err(|error| error.to_string())?;
+    fs::write(path, json).map_err(|error| error.to_string())
+}
+
+fn lookup_resume_position(path: &str) -> Option<f64> {
+    load_positions()
+        .ok()?
+        .items
+        .iter()
+        .find(|item| item.path == path)
+        .map(|item| item.seconds)
 }
 
 fn load_app_settings<R: Runtime>(_app: &AppHandle<R>) -> CommandResult<AppSettings> {

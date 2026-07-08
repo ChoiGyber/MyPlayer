@@ -15,6 +15,9 @@ dist-ssr
 # mpv binaries and downloads (not source code)
 tools/
 
+# Packaged installer outputs
+release/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
