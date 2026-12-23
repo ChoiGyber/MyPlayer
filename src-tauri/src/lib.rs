@@ -6,13 +6,16 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            media::init_data_dir(app.handle())?;
             if cfg!(debug_assertions) {
                 app.handle().plugin(
                     tauri_plugin_log::Builder::default()
                         .level(log::LevelFilter::Info)
                         .build(),
                 )?;
+            }
+            // 저장 폴더를 준비하지 못해도 앱은 열리게 하고, 저장이 필요할 때 오류를 안내한다.
+            if let Err(error) = media::init_data_dir(app.handle()) {
+                log::error!("failed to prepare the data folder: {error}");
             }
             Ok(())
         })
@@ -42,6 +45,12 @@ pub fn run() {
             mpv::mpv_set_volume,
             mpv::mpv_toggle_playback,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_app, event| {
+            // macOS의 Cmd+Q처럼 창 닫기를 거치지 않는 종료에서도 mpv를 함께 끝낸다.
+            if matches!(event, tauri::RunEvent::Exit) {
+                mpv::shutdown_mpv();
+            }
+        });
 }

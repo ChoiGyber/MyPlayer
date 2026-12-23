@@ -17,6 +17,9 @@ type CommandResult<T> = Result<T, String>;
 const MAX_RECENT_FILES: usize = 12;
 const MAX_POSITION_ENTRIES: usize = 300;
 const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt"];
+const SETTINGS_FILE: &str = "settings.json";
+const RECENT_FILE: &str = "recent-media.json";
+const POSITIONS_FILE: &str = "playback-positions.json";
 const MAX_SUBTITLE_BYTES: u64 = 20 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -225,6 +228,10 @@ pub fn init_data_dir<R: Runtime>(app: &AppHandle<R>) -> CommandResult<()> {
         None => {
             let directory = app.path().app_data_dir().map_err(|e| e.to_string())?;
             create_private_dir(&directory).map_err(|error| error.to_string())?;
+            #[cfg(windows)]
+            if let Some(previous) = portable_dir_path() {
+                copy_missing_data(&previous, &directory);
+            }
             directory
         }
     };
@@ -244,9 +251,28 @@ fn data_dir() -> CommandResult<PathBuf> {
 /// Program Files처럼 쓸 수 없는 위치에 설치했으면 None을 돌려준다.
 #[cfg(windows)]
 fn portable_data_dir() -> Option<PathBuf> {
+    portable_dir_path().filter(|directory| is_writable_dir(directory))
+}
+
+#[cfg(windows)]
+fn portable_dir_path() -> Option<PathBuf> {
     let exe_path = std::env::current_exe().ok()?;
-    let directory = exe_path.parent()?.join("MyPlayerData");
-    is_writable_dir(&directory).then_some(directory)
+    Some(exe_path.parent()?.join("MyPlayerData"))
+}
+
+/// 쓸 수 없게 된 MyPlayerData의 기록을 새 폴더로 옮긴다. 새 폴더에 이미 있는 파일은 유지한다.
+#[cfg(windows)]
+fn copy_missing_data(from: &Path, to: &Path) {
+    for name in [SETTINGS_FILE, RECENT_FILE, POSITIONS_FILE] {
+        let target = to.join(name);
+        if target.exists() {
+            continue;
+        }
+        // fs::copy는 읽기 전용 속성까지 복사하므로 내용만 옮긴다.
+        if let Ok(content) = fs::read(from.join(name)) {
+            let _ = fs::write(target, content);
+        }
+    }
 }
 
 /// macOS 앱과 AppImage는 실행 파일 옆에 쓸 수 없으므로 항상 사용자 데이터 폴더를 쓴다.
@@ -286,17 +312,17 @@ fn create_private_dir(directory: &Path) -> std::io::Result<()> {
 
 fn recent_store_path() -> CommandResult<PathBuf> {
     let directory = data_dir()?;
-    Ok(directory.join("recent-media.json"))
+    Ok(directory.join(RECENT_FILE))
 }
 
 fn settings_path() -> CommandResult<PathBuf> {
     let directory = data_dir()?;
-    Ok(directory.join("settings.json"))
+    Ok(directory.join(SETTINGS_FILE))
 }
 
 fn positions_path() -> CommandResult<PathBuf> {
     let directory = data_dir()?;
-    Ok(directory.join("playback-positions.json"))
+    Ok(directory.join(POSITIONS_FILE))
 }
 
 fn load_positions() -> CommandResult<PositionStore> {
@@ -326,7 +352,7 @@ fn lookup_resume_position(path: &str) -> Option<f64> {
 
 fn load_app_settings<R: Runtime>(_app: &AppHandle<R>) -> CommandResult<AppSettings> {
     let data_dir = data_dir()?;
-    let settings_path = data_dir.join("settings.json");
+    let settings_path = data_dir.join(SETTINGS_FILE);
     let is_first_run = !settings_path.exists();
 
     let persisted = if settings_path.exists() {
@@ -997,6 +1023,24 @@ mod tests {
 
         let blocked = temp_file("not-a-directory", 1);
         assert!(!is_writable_dir(&blocked));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn copies_previous_data_without_overwriting() {
+        let base = std::env::temp_dir().join(format!("myplayer-copy-{}", std::process::id()));
+        let (from, to) = (base.join("from"), base.join("to"));
+        fs::create_dir_all(&from).unwrap();
+        fs::create_dir_all(&to).unwrap();
+        fs::write(from.join(RECENT_FILE), "old recent").unwrap();
+        fs::write(from.join(SETTINGS_FILE), "old settings").unwrap();
+        fs::write(to.join(SETTINGS_FILE), "new settings").unwrap();
+
+        copy_missing_data(&from, &to);
+
+        assert_eq!(fs::read(to.join(RECENT_FILE)).unwrap(), b"old recent");
+        assert_eq!(fs::read(to.join(SETTINGS_FILE)).unwrap(), b"new settings");
+        assert!(!to.join(POSITIONS_FILE).exists());
     }
 
     #[cfg(unix)]
