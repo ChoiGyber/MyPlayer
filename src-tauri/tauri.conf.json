@@ -1,6 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MyPlayer",
+  "mainBinaryName": "MyPlayer",
   "version": "0.0.1",
   "identifier": "com.myplayer.app",
   "build": {
@@ -39,6 +40,13 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "publisher": "ChoiGyber",
+    "homepage": "https://github.com/ChoiGyber/MyPlayer",
+    "copyright": "Copyright (c) 2026 ChoiGyber",
+    "license": "MIT",
+    "licenseFile": "../LICENSE",
+    "category": "Video",
+    "shortDescription": "Desktop video player based on mpv",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
