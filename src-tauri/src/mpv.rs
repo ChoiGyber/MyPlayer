@@ -265,11 +265,11 @@ impl MpvController {
             "request_id": request_id,
         });
 
-        let mut pipe = self
-            .endpoint
-            .as_ref()
-            .ok_or_else(|| "mpv가 실행 중이 아닙니다.".to_string())?
-            .connect()
+        let (Some(endpoint), Some(child)) = (&self.endpoint, &self.child) else {
+            return Err("mpv가 실행 중이 아닙니다.".to_string());
+        };
+        let mut pipe = endpoint
+            .connect(child.id())
             .map_err(|error| error.to_string())?;
         writeln!(pipe, "{payload}").map_err(|error| error.to_string())?;
         pipe.flush().map_err(|error| error.to_string())?;
@@ -368,17 +368,46 @@ struct IpcEndpoint {
 
 #[cfg(windows)]
 impl IpcEndpoint {
+    /// 다른 프로그램이 같은 이름의 pipe를 먼저 만들지 못하도록 예측할 수 없는 이름을 쓴다.
     fn create() -> io::Result<Self> {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
+        let suffix: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+
         Ok(Self {
-            path: PathBuf::from(format!(r"\\.\pipe\myplayer-mpv-{}", std::process::id())),
+            path: PathBuf::from(format!(r"\\.\pipe\myplayer-mpv-{suffix}")),
         })
     }
 
-    fn connect(&self) -> io::Result<impl Read + Write> {
-        std::fs::OpenOptions::new()
+    /// 연결한 상대가 직접 실행한 mpv인지 확인한다.
+    fn connect(&self, server_pid: u32) -> io::Result<impl Read + Write> {
+        use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+        use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+
+        // pipe 서버가 이 앱의 권한을 빌려 쓰지 못하게 한다 (SECURITY_IDENTIFICATION).
+        const SECURITY_IDENTIFICATION: u32 = 0x0001_0000;
+
+        let pipe = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
-            .open(&self.path)
+            .security_qos_flags(SECURITY_IDENTIFICATION)
+            .open(&self.path)?;
+
+        let mut actual_pid = 0;
+        // SAFETY: 열려 있는 pipe 핸들과 유효한 u32 포인터를 넘긴다.
+        let succeeded =
+            unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle() as _, &mut actual_pid) };
+        if succeeded == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if actual_pid != server_pid {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "mpv가 아닌 프로그램이 응답했습니다.",
+            ));
+        }
+
+        Ok(pipe)
     }
 }
 
@@ -405,7 +434,8 @@ impl IpcEndpoint {
         Err(io::Error::from(io::ErrorKind::AlreadyExists))
     }
 
-    fn connect(&self) -> io::Result<impl Read + Write> {
+    /// socket이 본인만 접근할 수 있는 폴더에 있으므로 상대를 따로 확인하지 않는다.
+    fn connect(&self, _server_pid: u32) -> io::Result<impl Read + Write> {
         std::os::unix::net::UnixStream::connect(&self.path)
     }
 }
@@ -514,6 +544,16 @@ mod tests {
         assert!(candidates[0].starts_with("app"));
         assert!(candidates[3].starts_with("work"));
     }
+    #[cfg(windows)]
+    #[test]
+    fn pipe_names_are_unpredictable() {
+        let first = IpcEndpoint::create().unwrap().address();
+        let second = IpcEndpoint::create().unwrap().address();
+
+        assert_ne!(first, second);
+        assert!(first.len() > 32);
+    }
+
     #[cfg(unix)]
     #[test]
     fn search_paths_are_absolute() {
@@ -575,6 +615,13 @@ mod tests {
         while mpv.status().unwrap().duration <= 0.0 {
             assert!(Instant::now() < deadline, "media was not loaded");
             thread::sleep(Duration::from_millis(100));
+        }
+
+        #[cfg(windows)]
+        {
+            let endpoint = mpv.endpoint.as_ref().unwrap();
+            let error = endpoint.connect(std::process::id()).err().unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         }
 
         mpv.command(json!(["set_property", "pause", true])).unwrap();
