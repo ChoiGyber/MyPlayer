@@ -80,6 +80,7 @@ name = "app"
 version = "0.0.1"
 dependencies = [
  "encoding_rs",
+ "getrandom 0.3.4",
  "log",
  "regex",
  "serde",
@@ -88,6 +89,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-log",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

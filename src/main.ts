@@ -106,7 +106,7 @@ const POSITION_SAVE_INTERVAL_MS = 5000;
 const I18N = {
   ko: {
     windowTitle: 'MyPlayer - 한국어',
-    brandSubtitle: 'Windows 데스크톱 비디오 플레이어',
+    brandSubtitle: '데스크톱 비디오 플레이어',
     shortcuts: '단축키',
     openFile: '파일 열기',
     fullscreen: '전체화면',
@@ -114,7 +114,7 @@ const I18N = {
     close: '닫기',
     languageButton: 'EN',
     languageTitle: '언어 설정',
-    languageCopy: '사용할 언어를 선택하세요. 설정은 실행 파일 옆 MyPlayerData 폴더에 저장됩니다.',
+    languageCopy: '사용할 언어를 선택하세요. 설정은 이 컴퓨터에만 저장됩니다.',
     languageFailed: '언어 설정을 저장하지 못했습니다.',
     korean: '한국어',
     english: 'English',
@@ -179,7 +179,7 @@ const I18N = {
   },
   en: {
     windowTitle: 'MyPlayer - English',
-    brandSubtitle: 'Windows desktop video player',
+    brandSubtitle: 'Desktop video player',
     shortcuts: 'Shortcuts',
     openFile: 'Open File',
     fullscreen: 'Fullscreen',
@@ -187,7 +187,7 @@ const I18N = {
     close: 'Close',
     languageButton: 'KO',
     languageTitle: 'Language',
-    languageCopy: 'Choose the language for MyPlayer. Settings are saved in MyPlayerData next to the executable.',
+    languageCopy: 'Choose the language for MyPlayer. Settings are saved only on this computer.',
     languageFailed: 'Could not save the language setting.',
     korean: '한국어',
     english: 'English',
@@ -299,7 +299,7 @@ app.innerHTML = `
         <div class="brand-mark">MP</div>
         <div class="brand-copy" data-tauri-drag-region>
           <strong data-tauri-drag-region>MyPlayer <small class="app-version">v0.0.1</small></strong>
-          <span id="brand-subtitle" data-tauri-drag-region>Windows desktop video player</span>
+          <span id="brand-subtitle" data-tauri-drag-region>Desktop video player</span>
         </div>
       </div>
       <div class="titlebar-actions">
