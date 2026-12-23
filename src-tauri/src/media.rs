@@ -1,6 +1,7 @@
 use std::{
     cmp::Reverse,
     fs,
+    io::Read,
     path::{Path, PathBuf},
     sync::OnceLock,
     time::{SystemTime, UNIX_EPOCH},
@@ -9,13 +10,14 @@ use std::{
 use encoding_rs::{EUC_KR, WINDOWS_1252};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, Runtime, Window};
+use tauri::{AppHandle, Runtime, Window};
 
 type CommandResult<T> = Result<T, String>;
 
 const MAX_RECENT_FILES: usize = 12;
 const MAX_POSITION_ENTRIES: usize = 300;
 const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "vtt"];
+const MAX_SUBTITLE_BYTES: u64 = 20 * 1024 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -114,9 +116,6 @@ pub fn list_recent_files<R: Runtime>(app: AppHandle<R>) -> CommandResult<Vec<Rec
 #[tauri::command]
 pub fn prepare_media<R: Runtime>(app: AppHandle<R>, path: String) -> CommandResult<PreparedMedia> {
     let media_path = normalize_existing_file(&path)?;
-    app.asset_protocol_scope()
-        .allow_file(&media_path)
-        .map_err(|error| error.to_string())?;
 
     let display_name = file_display_name(&media_path);
     let normalized_path = display_path(&media_path);
@@ -165,8 +164,8 @@ pub fn save_playback_position(path: String, seconds: f64, duration: f64) -> Comm
 
 #[tauri::command]
 pub fn load_subtitle(path: String) -> CommandResult<SubtitlePayload> {
-    let subtitle_path = normalize_existing_file(&path)?;
-    let raw = fs::read(&subtitle_path).map_err(|error| error.to_string())?;
+    let subtitle_path = normalize_subtitle_file(&path)?;
+    let raw = read_subtitle_bytes(&subtitle_path)?;
     let (decoded_text, detected_encoding) = decode_subtitle_bytes(&raw);
     let format = detect_subtitle_format(&subtitle_path, &decoded_text);
     let vtt = match format {
@@ -356,6 +355,46 @@ pub fn normalize_existing_file(input: &str) -> CommandResult<PathBuf> {
 
     let canonical = fs::canonicalize(path).map_err(|error| error.to_string())?;
     Ok(strip_extended_prefix(canonical))
+}
+
+/// 자막으로 열 수 있는 파일인지 확장자와 크기를 확인한다.
+pub fn normalize_subtitle_file(input: &str) -> CommandResult<PathBuf> {
+    let path = normalize_existing_file(input)?;
+    if !is_supported_subtitle(&path) {
+        return Err(
+            "지원하지 않는 자막 형식입니다. SRT, ASS, SSA, VTT 파일을 선택해 주세요.".to_string(),
+        );
+    }
+
+    let size = fs::metadata(&path)
+        .map_err(|error| error.to_string())?
+        .len();
+    if size > MAX_SUBTITLE_BYTES {
+        return Err(subtitle_too_large_message());
+    }
+
+    Ok(path)
+}
+
+fn read_subtitle_bytes(path: &Path) -> CommandResult<Vec<u8>> {
+    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut raw = Vec::new();
+    // 크기를 확인한 뒤에 파일이 커지더라도 제한을 넘겨 읽지 않는다.
+    file.take(MAX_SUBTITLE_BYTES + 1)
+        .read_to_end(&mut raw)
+        .map_err(|error| error.to_string())?;
+    if raw.len() as u64 > MAX_SUBTITLE_BYTES {
+        return Err(subtitle_too_large_message());
+    }
+
+    Ok(raw)
+}
+
+fn subtitle_too_large_message() -> String {
+    format!(
+        "자막 파일이 너무 큽니다. {}MB 이하의 파일만 열 수 있습니다.",
+        MAX_SUBTITLE_BYTES / 1024 / 1024
+    )
 }
 
 fn strip_extended_prefix(path: PathBuf) -> PathBuf {
@@ -859,4 +898,36 @@ fn unix_timestamp_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_file(name: &str, size: u64) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("myplayer-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        fs::File::create(&path).unwrap().set_len(size).unwrap();
+        path
+    }
+
+    #[test]
+    fn accepts_supported_subtitle_within_limit() {
+        let path = temp_file("ok.SRT", 128);
+        assert!(normalize_subtitle_file(&display_path(&path)).is_ok());
+    }
+
+    #[test]
+    fn rejects_unsupported_subtitle_extension() {
+        let path = temp_file("notes.txt", 128);
+        assert!(normalize_subtitle_file(&display_path(&path)).is_err());
+    }
+
+    #[test]
+    fn rejects_oversized_subtitle() {
+        let path = temp_file("large.srt", MAX_SUBTITLE_BYTES + 1);
+        assert!(normalize_subtitle_file(&display_path(&path)).is_err());
+        assert!(read_subtitle_bytes(&path).is_err());
+    }
 }
