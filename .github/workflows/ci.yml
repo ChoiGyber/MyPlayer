@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**', 'fix/**', 'chore/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # 같은 저장소의 PR은 push에서 이미 검사하므로 중복 실행하지 않는다.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb mpv
+
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install mpv
+
+      - name: Download mpv for Windows
+        if: runner.os == 'Windows'
+        env:
+          MPV_URL: https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-pc-windows-msvc.zip
+          MPV_SHA256: 8dd69cbab079086765fa5d873c09513b2834b85d146c1301718a757e8c0595ef
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/mpv.zip" "$MPV_URL"
+          echo "$MPV_SHA256 *$RUNNER_TEMP/mpv.zip" | sha256sum -c -
+          mkdir -p tools/mpv
+          unzip -q "$RUNNER_TEMP/mpv.zip" -d tools/mpv
+          echo "MYPLAYER_TEST_MPV=$(cygpath -m "$PWD/tools/mpv/mpv.exe")" >> "$GITHUB_ENV"
+
+      - name: Build frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run Rust tests with real mpv
+        working-directory: src-tauri
+        run: cargo test --locked --lib -- --include-ignored
+
+      - name: Build app
+        working-directory: src-tauri
+        run: cargo build --locked --features tauri/custom-protocol
+
+      - name: Launch app
+        run: |
+          case "$RUNNER_OS" in
+            Windows) node scripts/smoke-test.mjs src-tauri/target/debug/app.exe ;;
+            Linux) xvfb-run -a node scripts/smoke-test.mjs src-tauri/target/debug/app ;;
+            *) node scripts/smoke-test.mjs src-tauri/target/debug/app ;;
+          esac
