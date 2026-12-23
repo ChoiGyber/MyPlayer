@@ -10,7 +10,7 @@ use std::{
 use encoding_rs::{EUC_KR, WINDOWS_1252};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Runtime, Window};
+use tauri::{AppHandle, Manager, Runtime, Window};
 
 type CommandResult<T> = Result<T, String>;
 
@@ -216,28 +216,77 @@ pub fn close_window<R: Runtime>(app: AppHandle<R>) -> CommandResult<()> {
     Ok(())
 }
 
-fn portable_data_dir() -> CommandResult<PathBuf> {
-    let exe_path = std::env::current_exe().map_err(|error| error.to_string())?;
-    let exe_dir = exe_path
-        .parent()
-        .ok_or_else(|| "실행 파일 위치를 확인하지 못했습니다.".to_string())?;
-    let directory = exe_dir.join("MyPlayerData");
-    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    Ok(directory)
+static DATA_DIR: OnceLock<PathBuf> = OnceLock::new();
+
+/// 설정과 재생 기록을 저장할 폴더를 정한다. 앱을 시작할 때 한 번 호출한다.
+pub fn init_data_dir<R: Runtime>(app: &AppHandle<R>) -> CommandResult<()> {
+    let directory = match portable_data_dir() {
+        Some(directory) => directory,
+        None => {
+            let directory = app.path().app_data_dir().map_err(|e| e.to_string())?;
+            create_private_dir(&directory).map_err(|error| error.to_string())?;
+            directory
+        }
+    };
+
+    let _ = DATA_DIR.set(directory);
+    Ok(())
+}
+
+fn data_dir() -> CommandResult<PathBuf> {
+    DATA_DIR
+        .get()
+        .cloned()
+        .ok_or_else(|| "데이터 폴더를 준비하지 못했습니다.".to_string())
+}
+
+/// Windows 포터블 실행을 위해 실행 파일 옆 MyPlayerData를 우선 사용한다.
+/// Program Files처럼 쓸 수 없는 위치에 설치했으면 None을 돌려준다.
+#[cfg(windows)]
+fn portable_data_dir() -> Option<PathBuf> {
+    let exe_path = std::env::current_exe().ok()?;
+    let directory = exe_path.parent()?.join("MyPlayerData");
+    is_writable_dir(&directory).then_some(directory)
+}
+
+/// macOS 앱과 AppImage는 실행 파일 옆에 쓸 수 없으므로 항상 사용자 데이터 폴더를 쓴다.
+#[cfg(not(windows))]
+fn portable_data_dir() -> Option<PathBuf> {
+    None
+}
+
+#[cfg(windows)]
+fn is_writable_dir(directory: &Path) -> bool {
+    let probe = directory.join(format!(".write-test-{}", std::process::id()));
+    let writable = fs::create_dir_all(directory).is_ok() && fs::write(&probe, b"").is_ok();
+    let _ = fs::remove_file(&probe);
+    writable
+}
+
+/// 재생 기록은 개인정보이므로 다른 사용자가 읽을 수 없게 만든다.
+fn create_private_dir(directory: &Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(directory)
 }
 
 fn recent_store_path() -> CommandResult<PathBuf> {
-    let directory = portable_data_dir()?;
+    let directory = data_dir()?;
     Ok(directory.join("recent-media.json"))
 }
 
 fn settings_path() -> CommandResult<PathBuf> {
-    let directory = portable_data_dir()?;
+    let directory = data_dir()?;
     Ok(directory.join("settings.json"))
 }
 
 fn positions_path() -> CommandResult<PathBuf> {
-    let directory = portable_data_dir()?;
+    let directory = data_dir()?;
     Ok(directory.join("playback-positions.json"))
 }
 
@@ -267,7 +316,7 @@ fn lookup_resume_position(path: &str) -> Option<f64> {
 }
 
 fn load_app_settings<R: Runtime>(_app: &AppHandle<R>) -> CommandResult<AppSettings> {
-    let data_dir = portable_data_dir()?;
+    let data_dir = data_dir()?;
     let settings_path = data_dir.join("settings.json");
     let is_first_run = !settings_path.exists();
 
@@ -929,5 +978,26 @@ mod tests {
         let path = temp_file("large.srt", MAX_SUBTITLE_BYTES + 1);
         assert!(normalize_subtitle_file(&display_path(&path)).is_err());
         assert!(read_subtitle_bytes(&path).is_err());
+    }
+    #[cfg(windows)]
+    #[test]
+    fn detects_writable_data_dir() {
+        let dir = std::env::temp_dir().join(format!("myplayer-data-{}", std::process::id()));
+        assert!(is_writable_dir(&dir));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+
+        let blocked = temp_file("not-a-directory", 1);
+        assert!(!is_writable_dir(&blocked));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn data_dir_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = std::env::temp_dir().join(format!("myplayer-data-{}", std::process::id()));
+        create_private_dir(&dir).unwrap();
+        let mode = fs::metadata(&dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
 }

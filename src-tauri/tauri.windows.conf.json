@@ -1,0 +1,9 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "../tools/mpv/mpv.exe": "MyPlayerRuntime/mpv/mpv.exe",
+      "../tools/mpv/*.dll": "MyPlayerRuntime/mpv/"
+    }
+  }
+}
