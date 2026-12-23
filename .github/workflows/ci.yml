@@ -55,7 +55,7 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/mpv.zip" "$MPV_URL"
           echo "$MPV_SHA256 *$RUNNER_TEMP/mpv.zip" | sha256sum -c -
           mkdir -p tools/mpv
-          unzip -q "$RUNNER_TEMP/mpv.zip" -d tools/mpv
+          7z x -y -otools/mpv "$RUNNER_TEMP/mpv.zip"
           echo "MYPLAYER_TEST_MPV=$(cygpath -m "$PWD/tools/mpv/mpv.exe")" >> "$GITHUB_ENV"
 
       - name: Build frontend
