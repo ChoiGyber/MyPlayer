@@ -59,7 +59,12 @@ BINARY="$APP/Contents/MacOS/MyPlayer"
 DMG="dist-release/MyPlayer_${VERSION}_universal.dmg"
 cp "$BUNDLE"/dmg/*.dmg "$DMG"
 
-lipo "$BINARY" -verify_arch x86_64 arm64
+for arch in x86_64 arm64; do
+  if ! lipo -archs "$BINARY" | grep -qw "$arch"; then
+    echo "실행 파일에 $arch가 없습니다." >&2
+    exit 1
+  fi
+done
 codesign --verify --deep --strict "$APP"
 node scripts/check-artifacts.mjs "$APP"
 node scripts/smoke-test.mjs "$BINARY"
