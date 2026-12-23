@@ -71,7 +71,8 @@ cargo test                                          # 단위 테스트
 MYPLAYER_TEST_MPV=<mpv 경로> cargo test -- --ignored  # 실제 mpv 조작 테스트
 ```
 
-GitHub Actions가 Windows, macOS, Linux에서 위 테스트와 앱 실행 확인(`scripts/smoke-test.mjs`)을 수행합니다.
+GitHub Actions가 Windows와 Linux에서 위 테스트와 앱 실행 확인(`scripts/smoke-test.mjs`)을 수행합니다.
+macOS에서는 Mac에서 `scripts/verify-macos.sh`를 실행하여 같은 항목을 확인합니다.
 
 ## 라이선스
 
