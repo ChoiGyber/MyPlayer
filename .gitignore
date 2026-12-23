@@ -28,3 +28,30 @@ release/
 *.njsproj
 *.sln
 *.sw?
+
+# issue-* workspace — evidence only stays committed so issue comments render
+.issue/**
+!.issue/*/
+!.issue/*/evidence/
+!.issue/*/evidence/**
+!.issue/graph.json
+.issue/**/.auth.json
+.issue/**/storage-state.json
+
+# Secrets and signing material
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+
+# Local player data (recent file paths, playback positions)
+MyPlayerData/
+
+# Local agent settings
+.claude/settings.local.json

@@ -1,7 +1,7 @@
 use std::{
     fs::OpenOptions,
     io::{BufRead, BufReader, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{Mutex, OnceLock},
     thread,
@@ -10,9 +10,8 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tauri::{AppHandle, Manager, Runtime};
 
-use crate::media::{display_path, normalize_existing_file};
+use crate::media::{display_path, normalize_existing_file, normalize_subtitle_file};
 
 type CommandResult<T> = Result<T, String>;
 
@@ -60,15 +59,8 @@ impl Default for MpvController {
 static MPV: OnceLock<Mutex<MpvController>> = OnceLock::new();
 
 #[tauri::command]
-pub fn mpv_open_media<R: Runtime>(
-    app: AppHandle<R>,
-    path: String,
-    start_seconds: Option<f64>,
-) -> CommandResult<MpvStatus> {
+pub fn mpv_open_media(path: String, start_seconds: Option<f64>) -> CommandResult<MpvStatus> {
     let media_path = normalize_existing_file(&path)?;
-    app.asset_protocol_scope()
-        .allow_file(&media_path)
-        .map_err(|error| error.to_string())?;
 
     let mut mpv = controller()?;
     mpv.ensure_running()?;
@@ -143,7 +135,7 @@ pub fn mpv_set_speed(speed: f64) -> CommandResult<MpvStatus> {
 
 #[tauri::command]
 pub fn mpv_load_subtitle(path: String) -> CommandResult<MpvStatus> {
-    let subtitle_path = normalize_existing_file(&path)?;
+    let subtitle_path = normalize_subtitle_file(&path)?;
     let mut mpv = controller()?;
     mpv.ensure_running()?;
     mpv.command(json!(["sub-add", display_path(&subtitle_path), "select"]))?;
@@ -206,10 +198,19 @@ impl MpvController {
             .arg("--osc=no")
             .arg("--terminal=no")
             .arg("--msg-level=all=no")
+            // 미디어 파일은 신뢰할 수 없는 입력이므로, 파일이 가리키는 외부 주소나
+            // 다른 파일을 따라가지 않고 외부 다운로더도 실행하지 않는다.
+            .arg("--access-references=no")
+            .arg("--ytdl=no")
             .arg(format!("--input-ipc-server={}", self.pipe_name))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+
+        // 앱을 실행한 폴더의 DLL이 로드되지 않도록 작업 폴더를 mpv 폴더로 고정한다.
+        if let Some(mpv_dir) = mpv_path.parent() {
+            command.current_dir(mpv_dir);
+        }
 
         #[cfg(windows)]
         {
@@ -344,34 +345,60 @@ impl MpvController {
 }
 
 fn find_mpv_exe() -> CommandResult<PathBuf> {
+    let exe_path = std::env::current_exe().ok();
+    let exe_dir = exe_path.as_deref().and_then(Path::parent);
+
+    // 작업 폴더는 사용자가 연 임의의 폴더일 수 있으므로 개발 빌드에서만 탐색한다.
+    let current_dir = if cfg!(debug_assertions) {
+        std::env::current_dir().ok()
+    } else {
+        None
+    };
+
+    mpv_candidates(exe_dir, current_dir.as_deref())
+        .into_iter()
+        .find(|candidate| candidate.is_file())
+        .ok_or_else(|| {
+            "mpv.exe를 찾지 못했습니다. 포터블 폴더의 MyPlayerRuntime\\mpv\\mpv.exe 위치에 mpv를 넣어 주세요."
+                .to_string()
+        })
+}
+
+fn mpv_candidates(exe_dir: Option<&Path>, current_dir: Option<&Path>) -> Vec<PathBuf> {
     let mut candidates = Vec::new();
 
-    if let Ok(exe_path) = std::env::current_exe() {
-        if let Some(exe_dir) = exe_path.parent() {
-            candidates.push(exe_dir.join("MyPlayerRuntime").join("mpv").join("mpv.exe"));
-            candidates.push(exe_dir.join("mpv").join("mpv.exe"));
-            candidates.push(exe_dir.join("mpv.exe"));
-        }
+    if let Some(dir) = exe_dir {
+        candidates.push(dir.join("MyPlayerRuntime").join("mpv").join("mpv.exe"));
+        candidates.push(dir.join("mpv").join("mpv.exe"));
+        candidates.push(dir.join("mpv.exe"));
     }
 
-    if let Ok(current_dir) = std::env::current_dir() {
-        candidates.push(
-            current_dir
-                .join("MyPlayerRuntime")
-                .join("mpv")
-                .join("mpv.exe"),
-        );
-        candidates.push(current_dir.join("tools").join("mpv").join("mpv.exe"));
+    if let Some(dir) = current_dir {
+        candidates.push(dir.join("MyPlayerRuntime").join("mpv").join("mpv.exe"));
+        candidates.push(dir.join("tools").join("mpv").join("mpv.exe"));
     }
 
-    for candidate in candidates {
-        if candidate.is_file() {
-            return Ok(candidate);
-        }
+    candidates
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn candidates_stay_inside_app_dir_without_current_dir() {
+        let app_dir = Path::new("app");
+        let candidates = mpv_candidates(Some(app_dir), None);
+
+        assert_eq!(candidates.len(), 3);
+        assert!(candidates.iter().all(|path| path.starts_with(app_dir)));
     }
 
-    Err(
-        "mpv.exe를 찾지 못했습니다. 포터블 폴더의 MyPlayerRuntime\\mpv\\mpv.exe 위치에 mpv를 넣어 주세요."
-            .to_string(),
-    )
+    #[test]
+    fn app_dir_is_searched_before_current_dir() {
+        let candidates = mpv_candidates(Some(Path::new("app")), Some(Path::new("work")));
+
+        assert!(candidates[0].starts_with("app"));
+        assert!(candidates[3].starts_with("work"));
+    }
 }
