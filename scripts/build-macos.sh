@@ -1,5 +1,5 @@
 #!/bin/bash
-# Mac에서 Intel과 Apple Silicon을 모두 지원하는 dmg를 만든다.
+# Mac에서 Intel과 Apple Silicon을 모두 지원하는 dmg와 업데이트용 파일을 만든다.
 #
 # 사용법:
 #   scripts/build-macos.sh             서명과 Apple 공증을 받은 배포용 파일
@@ -57,6 +57,7 @@ BUNDLE="src-tauri/target/$TARGET/release/bundle"
 APP="$BUNDLE/macos/MyPlayer.app"
 BINARY="$APP/Contents/MacOS/MyPlayer"
 DMG="dist-release/MyPlayer_${VERSION}_universal.dmg"
+ARCHIVE="dist-release/MyPlayer_${VERSION}_universal.app.tar.gz"
 cp "$BUNDLE"/dmg/*.dmg "$DMG"
 
 for arch in x86_64 arm64; do
@@ -73,13 +74,23 @@ if [ "$NOTARIZED" = true ]; then
   xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
   xcrun stapler staple "$DMG"
   spctl --assess --type open --context context:primary-signature "$DMG"
+  # dmg를 공증하면 안에 있는 앱도 공증되므로, 업데이트용 앱에도 공증 정보를 붙인다.
+  xcrun stapler staple "$APP"
+  spctl --assess --type execute "$APP"
 fi
+
+COPYFILE_DISABLE=1 tar -czf "$ARCHIVE" -C "$(dirname "$APP")" "$(basename "$APP")"
 
 node -e '
 const fs = require("fs");
-const [file, commit, notarized] = process.argv.slice(1);
-const sha256 = require("crypto").createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-fs.writeFileSync(`${file}.json`, JSON.stringify({ commit, notarized: notarized === "true", sha256 }, null, 2));
-' "$DMG" "$(git rev-parse HEAD)" "$NOTARIZED"
+const path = require("path");
+const [commit, notarized, ...files] = process.argv.slice(1);
+const sha256 = (file) => require("crypto").createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+fs.writeFileSync("dist-release/macos.json", JSON.stringify({
+  commit,
+  notarized: notarized === "true",
+  files: Object.fromEntries(files.map((file) => [path.basename(file), sha256(file)])),
+}, null, 2));
+' "$(git rev-parse HEAD)" "$NOTARIZED" "$DMG" "$ARCHIVE"
 
-echo "완료: $DMG (공증: $NOTARIZED)"
+echo "완료: dist-release (공증: $NOTARIZED)"
