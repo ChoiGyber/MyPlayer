@@ -4,7 +4,7 @@
 // 사용법: node scripts/check-upload.mjs [비교 기준 커밋]
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { personalPaths } from './personal-info.mjs';
+import { personalPaths, personalPathsInBinary } from './personal-info.mjs';
 
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 1024 ** 3 });
 const problems = [];
@@ -30,7 +30,12 @@ for (const file of git('ls-files', '-z').split('\0').filter(Boolean)) {
   }
   if (!fs.existsSync(file)) continue;
   const content = fs.readFileSync(file);
-  if (content.includes(0)) continue;
+  if (content.includes(0)) {
+    if (personalPathsInBinary(content).length > 0) {
+      problems.push(`${file}: 사용자 폴더 경로가 있습니다.`);
+    }
+    continue;
+  }
 
   content
     .toString('utf8')
@@ -59,10 +64,17 @@ if (base) {
       }
     }
 
-    git('show', '-m', '-U0', '--format=', hash)
-      .split('\n')
-      .filter((line) => line.startsWith('+') && !line.startsWith('+++ '))
-      .forEach((line) => checkLine(`커밋 ${short} 변경 내용`, line.slice(1)));
+    // --text 등: 바이너리로 표시된 파일이나 변환 설정 때문에 내용이 빠지지 않게 한다.
+    const diff = git(
+      'show', '-m', '-U0', '--text', '--no-ext-diff', '--no-textconv', '--no-color', '--format=', hash,
+    );
+    // '+++'로 시작하는 줄은 파일 머리글일 수도, '++'로 시작하는 내용일 수도 있어 위치로 구분한다.
+    let inHunk = false;
+    for (const line of diff.split('\n')) {
+      if (line.startsWith('diff --git ')) inHunk = false;
+      else if (line.startsWith('@@ ')) inHunk = true;
+      else if (inHunk && line.startsWith('+')) checkLine(`커밋 ${short} 변경 내용`, line.slice(1));
+    }
   }
 }
 
