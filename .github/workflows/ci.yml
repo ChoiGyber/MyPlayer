@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main, 'feat/**', 'fix/**', 'chore/**']
+    # release-test/**는 release.yml이 이 검사를 불러서 실행한다.
+    branches: ['**', '!release-test/**']
   pull_request:
   workflow_call:
 
@@ -58,7 +59,8 @@ jobs:
           fi
 
       - name: Scan the whole history for secrets
-        run: gitleaks git --no-banner --redact .
+        # -m: 충돌을 해결하면서 병합 커밋에만 들어간 내용도 검사한다.
+        run: gitleaks git --no-banner --redact --log-opts="--all --full-history -m" .
 
       - name: Check for personal information
         env:

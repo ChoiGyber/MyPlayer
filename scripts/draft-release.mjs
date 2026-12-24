@@ -16,13 +16,20 @@ function fail(message) {
   process.exit(1);
 }
 
-if (!/^v\d+\.\d+\.\d+$/.test(tag ?? '') || !dmg) {
+if (!/^v\d+\.\d+\.\d+$/.test(tag ?? '') || !dmg || ![undefined, '--check'].includes(option)) {
   fail('사용법: node scripts/draft-release.mjs vX.Y.Z <macOS dmg 경로> [--check]');
 }
 
 const remoteTag = run('git', 'ls-remote', 'origin', `refs/tags/${tag}`, `refs/tags/${tag}^{}`);
 const commit = remoteTag.split('\n').pop()?.split('\t')[0];
 if (!commit) fail(`${tag} 태그가 GitHub에 없습니다.`);
+
+run('git', 'fetch', '--quiet', 'origin', 'main', 'tag', tag);
+try {
+  run('git', 'merge-base', '--is-ancestor', commit, 'origin/main');
+} catch {
+  fail(`${tag} 태그의 커밋이 main에 없습니다.`);
+}
 
 if (!fs.existsSync(dmg) || !fs.existsSync(`${dmg}.json`)) {
   fail('macOS용 dmg와 dmg.json이 필요합니다.');
@@ -47,7 +54,12 @@ try {
     .map((entry) => path.join(entry.parentPath, entry.name));
   files.push(path.resolve(dmg));
 
-  for (const suffix of ['-setup.exe', '.AppImage', '.deb', '.dmg']) {
+  const suffixes = ['-setup.exe', '.AppImage', '.deb', '.dmg'];
+  const unexpected = files.filter((file) => !suffixes.some((suffix) => file.endsWith(suffix)));
+  if (unexpected.length > 0) {
+    fail(`예상하지 않은 파일이 있습니다: ${unexpected.map((file) => path.basename(file)).join(', ')}`);
+  }
+  for (const suffix of suffixes) {
     const matches = files.filter((file) => file.endsWith(suffix));
     if (matches.length !== 1) fail(`${suffix} 파일이 1개여야 하지만 ${matches.length}개입니다.`);
     if (!path.basename(matches[0]).includes(`_${tag.slice(1)}_`)) {

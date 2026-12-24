@@ -67,7 +67,7 @@ jobs:
           ls -R "$APP_DIR"
           test -f "$APP_DIR/MyPlayerRuntime/mpv/mpv.exe"
           test -f "$APP_DIR/MyPlayerRuntime/mpv/LICENSE.GPL"
-          node scripts/check-artifacts.mjs "$APP_DIR/MyPlayer.exe"
+          node scripts/check-artifacts.mjs "$APP_DIR"
           node scripts/smoke-test.mjs "$APP_DIR/MyPlayer.exe"
 
       - name: Install and launch (Linux)
@@ -78,12 +78,13 @@ jobs:
           cp src-tauri/target/release/bundle/deb/*.deb src-tauri/target/release/bundle/appimage/*.AppImage dist-release/
           sudo apt-get install -y ./dist-release/*.deb
           test -x /usr/bin/mpv
-          node scripts/check-artifacts.mjs /usr/bin/MyPlayer
+          dpkg-deb -x dist-release/*.deb "$RUNNER_TEMP/deb"
+          node scripts/check-artifacts.mjs "$RUNNER_TEMP/deb"
           xvfb-run -a node scripts/smoke-test.mjs /usr/bin/MyPlayer
 
           APPIMAGE="$(ls "$PWD"/dist-release/*.AppImage)"
           (cd "$RUNNER_TEMP" && "$APPIMAGE" --appimage-extract > /dev/null)
-          node scripts/check-artifacts.mjs "$RUNNER_TEMP/squashfs-root/usr/bin/MyPlayer"
+          node scripts/check-artifacts.mjs "$RUNNER_TEMP/squashfs-root"
           xvfb-run -a node scripts/smoke-test.mjs "$APPIMAGE"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

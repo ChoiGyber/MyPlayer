@@ -2,10 +2,12 @@
 // 사용법: node scripts/check-artifacts.mjs <폴더 또는 파일>...
 import fs from 'node:fs';
 import path from 'node:path';
-import { personalPaths } from './personal-info.mjs';
+import { personalPathsInBinary } from './personal-info.mjs';
 
 const BLOCKED_NAMES = /^(MyPlayerData|\.env.*|.*\.(pem|key|p12|pfx|jks|keystore))$/i;
 const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\r\n]+[A-Za-z0-9+/=]{20}/;
+// 해시를 고정한 mpv와 배포판의 라이브러리는 직접 빌드하지 않으므로 이름만 검사한다.
+const THIRD_PARTY = /[\\/](MyPlayerRuntime[\\/]mpv|usr[\\/]lib)[\\/]/;
 const problems = [];
 let files = 0;
 
@@ -23,12 +25,14 @@ function visit(target) {
   if (!stat.isFile()) return;
 
   files += 1;
-  const text = fs.readFileSync(target).toString('latin1');
-  const paths = new Set(personalPaths(text));
+  if (THIRD_PARTY.test(path.resolve(target))) return;
+
+  const content = fs.readFileSync(target);
+  const paths = new Set(personalPathsInBinary(content));
   if (paths.size > 0) {
     problems.push(`${target}: 사용자 폴더 경로가 ${paths.size}종 있습니다.`);
   }
-  if (PRIVATE_KEY.test(text)) {
+  if (PRIVATE_KEY.test(content.toString('latin1'))) {
     problems.push(`${target}: 개인 키가 있습니다.`);
   }
 }
