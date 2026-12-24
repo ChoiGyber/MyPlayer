@@ -19,13 +19,14 @@ export function personalPaths(text) {
   return [...find(text, WITH_SEPARATOR), ...find(text, AT_WORD_END)];
 }
 
-/** 실행 파일에서 개인 사용자 폴더 경로를 찾는다. UTF-8과 UTF-16 문자열을 모두 확인한다. */
-export function personalPathsInBinary(buffer) {
+/** 바이너리나 UTF-16 파일의 내용을 검사할 수 있는 문자열로 바꾼다. */
+export function decodeBinary(buffer) {
   // Buffer.toString('utf16le')는 어긋난 위치에서 길이가 홀수이면 Node가 비정상 종료될 수 있다.
   const utf16 = new TextDecoder('utf-16le');
-  return [
-    buffer.toString('latin1'),
-    utf16.decode(buffer),
-    utf16.decode(buffer.subarray(1)),
-  ].flatMap((text) => find(text, WITH_SEPARATOR));
+  return [buffer.toString('latin1'), utf16.decode(buffer), utf16.decode(buffer.subarray(1))];
+}
+
+/** 실행 파일에서 개인 사용자 폴더 경로를 찾는다. UTF-8과 UTF-16 문자열을 모두 확인한다. */
+export function personalPathsInBinary(buffer) {
+  return decodeBinary(buffer).flatMap((text) => find(text, WITH_SEPARATOR));
 }
