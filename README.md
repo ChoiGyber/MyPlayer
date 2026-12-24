@@ -5,13 +5,13 @@ mpv 기반 데스크톱 미디어 플레이어. Tauri 2 + Vite + TypeScript로 �
 ## 기술 스택
 
 - **Frontend**: Vite 8, TypeScript 6, Vanilla TS
-- **Backend**: Rust (Tauri 2.10)
+- **Backend**: Rust (Tauri 2.13)
 - **Player Core**: mpv (외부 바이너리)
 
 ## 요구 사항
 
 - Node.js 18+
-- Rust (`rustup`, edition 2021, 1.77.2 이상)
+- Rust (`rustup`, edition 2021, 1.92 이상)
 - mpv — 운영체제별 준비 방법은 [mpv 준비](#mpv-준비) 참고
 - Linux: [Tauri 시스템 의존성](https://v2.tauri.app/start/prerequisites/#linux) (`libwebkit2gtk-4.1-dev` 등)
 
@@ -37,6 +37,8 @@ src-tauri/
     lib.rs          Tauri 엔트리, invoke_handler 등록
     media.rs        파일 처리, 자막, 최근 파일, 설정
     mpv.rs          mpv 프로세스/IPC 제어
+    update.rs       업데이트 확인, 서명 검증, 설치
+    browser.rs      내려받기 페이지와 신고 화면 열기
   tauri.conf.json   윈도우/번들 설정
   tauri.windows.conf.json  Windows 번들에 포함할 mpv 파일
 tools/              Windows용 mpv 바이너리 (gitignored)
@@ -100,6 +102,12 @@ macOS에서는 Mac에서 `scripts/verify-macos.sh`를 실행하여 같은 항목
 - `node scripts/test-update.mjs`는 시험용 앱으로 이전 버전에서 새 버전으로의 업데이트를 확인합니다.
 
 Windows 설치 파일에는 코드 서명이 없어 처음 실행할 때 SmartScreen 경고가 나올 수 있습니다. 릴리즈에 포함된 `SHA256SUMS.txt`로 파일을 확인하세요.
+
+## 문제 신고
+
+앱의 '문제 신고' 버튼을 누르면 앱 버전과 운영체제가 채워진 [GitHub 신고 화면](https://github.com/ChoiGyber/MyPlayer/issues/new?template=bug_report.yml)이 브라우저에서 열립니다. 내용을 확인한 뒤 직접 제출하며, 앱은 파일 이름이나 폴더 경로를 넣지 않습니다.
+
+보안 취약점은 공개 이슈로 등록하지 말고 [SECURITY.md](SECURITY.md)의 방법으로 알려 주세요.
 
 ## 라이선스
 

@@ -1,3 +1,4 @@
+mod browser;
 mod media;
 mod mpv;
 mod update;
@@ -30,6 +31,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            browser::open_issue_page,
+            browser::open_release_page,
             media::close_window,
             media::get_app_settings,
             media::list_recent_files,
@@ -52,7 +55,6 @@ pub fn run() {
             update::check_update,
             update::download_update,
             update::install_update,
-            update::open_release_page,
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

@@ -115,6 +115,9 @@ const I18N = {
     openFile: '파일 열기',
     fullscreen: '전체화면',
     exitFullscreen: '전체화면 종료',
+    reportProblem: '문제 신고',
+    reportProblemHint: '앱 버전과 운영체제가 채워진 GitHub 신고 화면을 브라우저로 엽니다.',
+    reportProblemFailed: '신고 화면을 열지 못했습니다. 브라우저에서 github.com/ChoiGyber/MyPlayer/issues 를 열어 주세요.',
     close: '닫기',
     languageButton: 'EN',
     languageTitle: '언어 설정',
@@ -188,6 +191,9 @@ const I18N = {
     openFile: 'Open File',
     fullscreen: 'Fullscreen',
     exitFullscreen: 'Exit Fullscreen',
+    reportProblem: 'Report',
+    reportProblemHint: 'Opens a GitHub report page in your browser with the app version and operating system filled in.',
+    reportProblemFailed: 'Could not open the report page. Open github.com/ChoiGyber/MyPlayer/issues in your browser.',
     close: 'Close',
     languageButton: 'KO',
     languageTitle: 'Language',
@@ -312,6 +318,7 @@ app.innerHTML = `
         <button class="titlebar-button ghost" id="open-media-top" type="button">파일 열기</button>
         <button class="titlebar-button ghost" id="toggle-fullscreen-top" type="button">전체화면</button>
         ${updateButtonHtml}
+        <button class="titlebar-button ghost" id="report-problem" type="button">문제 신고</button>
         <button class="titlebar-button danger" id="close-window" type="button">닫기</button>
       </div>
     </header>
@@ -526,6 +533,7 @@ const controls = {
   openMediaEmpty: getRequiredElement<HTMLButtonElement>('open-media-empty'),
   openSubtitleEmpty: getRequiredElement<HTMLButtonElement>('open-subtitle-empty'),
   openSubtitleManual: getRequiredElement<HTMLButtonElement>('open-subtitle-manual'),
+  reportProblem: getRequiredElement<HTMLButtonElement>('report-problem'),
   closeWindow: getRequiredElement<HTMLButtonElement>('close-window'),
   restartPlayback: restartButton,
   togglePlay: playButton,
@@ -641,6 +649,10 @@ function bindEvents(): void {
 
   controls.openSubtitleManual.addEventListener('click', () => {
     void handleOpenSubtitleDialog();
+  });
+
+  controls.reportProblem.addEventListener('click', () => {
+    void reportProblem();
   });
 
   controls.closeWindow.addEventListener('click', () => {
@@ -948,6 +960,17 @@ async function handleOpenMediaDialog(): Promise<void> {
   }
 
   await openPreparedMedia(selected);
+}
+
+/** 신고 내용은 Rust에서 정한다. 재생 중인 파일이나 경로는 전달하지 않는다. */
+async function reportProblem(): Promise<void> {
+  try {
+    await invoke('open_issue_page');
+    state.errorMessage = '';
+  } catch {
+    state.errorMessage = t('reportProblemFailed');
+  }
+  updateUi();
 }
 
 async function handleOpenSubtitleDialog(): Promise<void> {
@@ -1477,6 +1500,8 @@ function updateUi(): void {
   controls.toggleLanguage.textContent = t('languageButton');
   controls.openShortcutsTop.textContent = t('shortcuts');
   controls.openMediaTop.textContent = t('openFile');
+  controls.reportProblem.textContent = t('reportProblem');
+  controls.reportProblem.title = t('reportProblemHint');
   controls.closeWindow.textContent = t('close');
   controls.openMediaEmpty.textContent = t('openVideo');
   controls.openSubtitleEmpty.textContent = t('openSubtitle');

@@ -6,7 +6,7 @@ authors = ["ChoiGyber"]
 license = "MIT"
 repository = "https://github.com/ChoiGyber/MyPlayer"
 edition = "2021"
-rust-version = "1.90"
+rust-version = "1.92"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -29,9 +29,13 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2.14.1"
 tauri-plugin-opener = "2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+open = "5"
+
 [target.'cfg(windows)'.dependencies]
 getrandom = "0.3"
 windows-registry = "0.6"
+windows-version = "0.1"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",

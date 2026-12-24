@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 보안 취약점 비공개 신고 / Report a security vulnerability privately
+    url: https://github.com/ChoiGyber/MyPlayer/security/advisories/new
+    about: 보안 취약점은 공개 이슈로 등록하지 마세요. / Do not open a public issue for security vulnerabilities.

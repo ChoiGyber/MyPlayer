@@ -1,0 +1,42 @@
+# 앱의 '문제 신고' 버튼이 version과 os 항목을 채운다. 이름을 바꾸면 src-tauri/src/browser.rs도 바꿔야 한다.
+name: 문제 신고 / Bug report
+description: 앱을 사용하다가 겪은 문제를 알려 주세요. / Report a problem with the app.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        이 내용은 **누구나 볼 수 있습니다.** 영상 파일 이름, 폴더 경로, 이름, 이메일 같은 개인정보는 지우고 작성해 주세요.
+        보안 취약점은 여기에 쓰지 말고 [비공개로 신고](https://github.com/ChoiGyber/MyPlayer/security/advisories/new)해 주세요.
+
+        This report is **public**. Remove file names, folder paths, and personal information.
+        Report security vulnerabilities [privately](https://github.com/ChoiGyber/MyPlayer/security/advisories/new) instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: 어떤 문제가 있었나요? / What happened?
+      description: 기대한 동작과 실제 동작을 적어 주세요. / Describe what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 어떻게 하면 다시 나타나나요? / How can we reproduce it?
+      placeholder: |
+        1.
+        2.
+  - type: input
+    id: version
+    attributes:
+      label: 앱 버전 / App version
+      description: 앱 왼쪽 위의 이름 옆에 있습니다. / Shown next to the app name at the top left.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: 운영체제 / Operating system
+      placeholder: Windows 11, macOS 15, Ubuntu 24.04
+    validations:
+      required: true

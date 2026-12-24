@@ -6,6 +6,7 @@
 //   3. 내용이나 버전을 속인 파일 → 설치하지 않아야 한다.
 //   4. 정상 파일 → 창을 닫은 동안에는 설치하지 않고, 설치한 뒤에는 설정과 기록을 유지해야 한다.
 // 설치되지 않은 복사본은 앱 안에서 설치하지 않고 내려받기 페이지로 안내해야 한다.
+// Linux에서는 '문제 신고' 버튼이 AppImage 밖의 브라우저를 올바르게 여는지도 확인한다.
 //
 // 사용법: npm run build && node scripts/test-update.mjs
 import { execFileSync, spawn } from 'node:child_process';
@@ -129,7 +130,7 @@ function copyMatch(from, prefix, suffix, to) {
 }
 
 /** 시험용 앱의 화면에 넣는 코드. 사용자처럼 버튼을 누르고 결과를 재생 기록 파일에 남긴다. */
-function driver(oldVersion) {
+function driver(oldVersion, clickReport) {
   const invoke = window.__TAURI_INTERNALS__.invoke;
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const byId = (id) => document.getElementById(id);
@@ -146,6 +147,7 @@ function driver(oldVersion) {
     const recent = await invoke('list_recent_files');
     await report({ event: 'start', ...settings, recent: recent.map((item) => item.displayName) });
     if (settings.version !== oldVersion) return;
+    if (clickReport) byId('report-problem').click();
 
     // 첫 실행 화면에서 자동 확인에 동의하고 언어를 고른다.
     while (byId('language-modal').classList.contains('hidden')) await wait(100);
@@ -225,7 +227,7 @@ function buildVersion(version, publicKey) {
   fs.cpSync(path.join(root, 'dist'), frontend, { recursive: true });
   fs.writeFileSync(
     path.join(frontend, 'update-test.js'),
-    `(${driver})(${JSON.stringify(OLD_VERSION)});`,
+    `(${driver})(${JSON.stringify(OLD_VERSION)}, ${process.platform === 'linux'});`,
   );
   const index = path.join(frontend, 'index.html');
   const html = fs.readFileSync(index, 'utf8');
@@ -378,13 +380,27 @@ const dataDir = platform.dataDir();
 fs.rmSync(dataDir, { recursive: true, force: true });
 fs.mkdirSync(dataDir, { recursive: true });
 
+// 브라우저 대신 전달받은 주소와 환경 변수를 기록하는 프로그램을 실행하게 한다.
+const browserLog = path.join(work, 'browser.txt');
+const browserBin = path.join(work, 'bin');
+fs.mkdirSync(browserBin);
+fs.writeFileSync(
+  path.join(browserBin, 'xdg-open'),
+  `#!/bin/sh\n{ echo "$1"; env; } > '${browserLog}'\n`,
+  { mode: 0o755 },
+);
+
 const server = await serve(newPackage);
 const start = (file, { env, cwd } = {}) =>
   spawn(file, [], {
     cwd,
     stdio: 'inherit',
     detached: process.platform !== 'win32',
-    env: { ...process.env, ...env },
+    env: {
+      ...process.env,
+      ...(process.platform === 'linux' && { PATH: `${browserBin}:${process.env.PATH}` }),
+      ...env,
+    },
   }).on('error', (error) => console.error(error));
 
 if (platform.copy) {
@@ -428,6 +444,23 @@ const find = (event) => events.find((item) => item.event === event);
 
 const first = find('start');
 assert(first?.version === OLD_VERSION && first.isFirstRun, '이전 버전 실행', events);
+
+if (process.platform === 'linux') {
+  const [url, ...environment] = fs.existsSync(browserLog)
+    ? fs.readFileSync(browserLog, 'utf8').trim().split('\n')
+    : [''];
+  const { origin, pathname, searchParams } = new URL(url || 'about:blank');
+  assert(
+    origin + pathname === 'https://github.com/ChoiGyber/MyPlayer/issues/new' &&
+      [...searchParams.keys()].join() === 'template,version,os' &&
+      searchParams.get('version') === OLD_VERSION &&
+      searchParams.get('os').startsWith('Ubuntu'),
+    '버전과 운영체제만 채운 신고 화면 열기',
+    { url },
+  );
+  const leaked = environment.filter((line) => line.includes('/.mount_'));
+  assert(environment.length > 0 && leaked.length === 0, 'AppImage 경로를 브라우저에 넘기지 않음', leaked);
+}
 
 const offline = find('offline');
 const hasMpv = Boolean(offline?.before);
