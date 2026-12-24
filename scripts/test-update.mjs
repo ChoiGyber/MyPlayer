@@ -6,6 +6,7 @@
 //   3. 내용이나 버전을 속인 파일 → 설치하지 않아야 한다.
 //   4. 정상 파일 → 창을 닫은 동안에는 설치하지 않고, 설치한 뒤에는 설정과 기록을 유지해야 한다.
 // 설치되지 않은 복사본은 앱 안에서 설치하지 않고 내려받기 페이지로 안내해야 한다.
+// Linux에서는 '문제 신고'와 내려받기 페이지 버튼이 AppImage 밖의 브라우저를 올바르게 여는지도 확인한다.
 //
 // 사용법: npm run build && node scripts/test-update.mjs
 import { execFileSync, spawn } from 'node:child_process';
@@ -19,6 +20,7 @@ const APP_ID = 'com.myplayer.updatetest';
 const OLD_VERSION = '0.0.1';
 const NEW_VERSION = '99.0.0';
 const PORT = 47611;
+const REPOSITORY = 'https://github.com/ChoiGyber/MyPlayer';
 const TIMEOUT_MS = 240_000;
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -83,7 +85,12 @@ const platforms = {
         dataDir: path.join(data, APP_ID),
         // AppImage용으로 만든 앱은 이 폴더를 기준으로 웹뷰 파일을 찾는다.
         cwd: path.join(directory, 'squashfs-root', 'usr'),
-        env: { XDG_DATA_HOME: data, APPIMAGE: file, APPDIR: path.join(directory, 'other') },
+        env: {
+          XDG_DATA_HOME: data,
+          APPIMAGE: file,
+          APPDIR: path.join(directory, 'other'),
+          MYPLAYER_TEST_BROKEN_XDG_OPEN: '1',
+        },
       };
     },
     stop: () => quiet('pkill', ['-f', NAME]),
@@ -129,7 +136,7 @@ function copyMatch(from, prefix, suffix, to) {
 }
 
 /** 시험용 앱의 화면에 넣는 코드. 사용자처럼 버튼을 누르고 결과를 재생 기록 파일에 남긴다. */
-function driver(oldVersion) {
+function driver(oldVersion, clickLinks) {
   const invoke = window.__TAURI_INTERNALS__.invoke;
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const byId = (id) => document.getElementById(id);
@@ -146,6 +153,7 @@ function driver(oldVersion) {
     const recent = await invoke('list_recent_files');
     await report({ event: 'start', ...settings, recent: recent.map((item) => item.displayName) });
     if (settings.version !== oldVersion) return;
+    if (clickLinks) byId('report-problem').click();
 
     // 첫 실행 화면에서 자동 확인에 동의하고 언어를 고른다.
     while (byId('language-modal').classList.contains('hidden')) await wait(100);
@@ -187,7 +195,10 @@ function driver(oldVersion) {
 
     const available = await click();
     await report({ event: 'available', ...available });
-    if (available.action !== 'Update now') return;
+    if (available.action !== 'Update now') {
+      if (clickLinks) action.click();
+      return;
+    }
 
     await report({ event: 'stalled', ...(await click()) });
     for (const event of ['tampered', 'wrong-version']) {
@@ -225,7 +236,7 @@ function buildVersion(version, publicKey) {
   fs.cpSync(path.join(root, 'dist'), frontend, { recursive: true });
   fs.writeFileSync(
     path.join(frontend, 'update-test.js'),
-    `(${driver})(${JSON.stringify(OLD_VERSION)});`,
+    `(${driver})(${JSON.stringify(OLD_VERSION)}, ${process.platform === 'linux'});`,
   );
   const index = path.join(frontend, 'index.html');
   const html = fs.readFileSync(index, 'utf8');
@@ -378,13 +389,51 @@ const dataDir = platform.dataDir();
 fs.rmSync(dataDir, { recursive: true, force: true });
 fs.mkdirSync(dataDir, { recursive: true });
 
+// Linux에서 브라우저를 여는 프로그램을 대신하여, 전달받은 주소와 환경 변수를 기록한다.
+// 복사본을 실행할 때는 xdg-open이 실패하게 하여 다음 프로그램인 gio로 여는지 확인한다.
+const browserBin = path.join(work, 'bin');
+const browserLog = (name) => path.join(work, name);
+const readBrowserLog = (name) =>
+  fs.existsSync(browserLog(name)) ? fs.readFileSync(browserLog(name), 'utf8').trim().split('\n') : [];
+fs.mkdirSync(browserBin);
+for (const [name, lines] of [
+  [
+    'xdg-open',
+    [
+      '[ -n "$MYPLAYER_TEST_BROKEN_XDG_OPEN" ] && exit 4',
+      `echo "$1" >> '${browserLog('xdg-open.urls')}'`,
+      `env > '${browserLog('xdg-open.env')}'`,
+    ],
+  ],
+  ['gio', [`echo "$2" >> '${browserLog('gio.urls')}'`]],
+]) {
+  fs.writeFileSync(path.join(browserBin, name), ['#!/bin/sh', ...lines, ''].join('\n'), {
+    mode: 0o755,
+  });
+}
+
+function isReportPage(value) {
+  if (!value) return false;
+  const { origin, pathname, searchParams } = new URL(value);
+  return (
+    origin + pathname === `${REPOSITORY}/issues/new` &&
+    [...searchParams.keys()].join() === 'template,version,os' &&
+    searchParams.get('version') === OLD_VERSION &&
+    searchParams.get('os').startsWith('Ubuntu')
+  );
+}
+
 const server = await serve(newPackage);
 const start = (file, { env, cwd } = {}) =>
   spawn(file, [], {
     cwd,
     stdio: 'inherit',
     detached: process.platform !== 'win32',
-    env: { ...process.env, ...env },
+    env: {
+      ...process.env,
+      ...(process.platform === 'linux' && { PATH: `${browserBin}:${process.env.PATH}` }),
+      ...env,
+    },
   }).on('error', (error) => console.error(error));
 
 if (platform.copy) {
@@ -396,6 +445,15 @@ if (platform.copy) {
     '설치되지 않은 복사본은 내려받기 페이지로 안내',
     readEvents(copy.dataDir),
   );
+  if (process.platform === 'linux') {
+    await wait(3000);
+    const opened = readBrowserLog('gio.urls');
+    assert(
+      opened.length === 2 && isReportPage(opened[0]) && opened[1] === `${REPOSITORY}/releases/latest`,
+      '브라우저를 열지 못하면 다음 프로그램으로 신고 화면과 내려받기 페이지 열기',
+      opened,
+    );
+  }
   platform.stop();
   await wait(1500);
   server.restart();
@@ -428,6 +486,26 @@ const find = (event) => events.find((item) => item.event === event);
 
 const first = find('start');
 assert(first?.version === OLD_VERSION && first.isFirstRun, '이전 버전 실행', events);
+
+if (process.platform === 'linux') {
+  const opened = readBrowserLog('xdg-open.urls');
+  assert(
+    opened.length === 1 && isReportPage(opened[0]),
+    '버전과 운영체제만 채운 신고 화면 열기',
+    opened,
+  );
+  // 이 AppImage가 남긴 기록인지 함께 확인한다.
+  // 환경 변수의 값은 공개 로그에 남기지 않고 이름만 출력한다.
+  const environment = readBrowserLog('xdg-open.env');
+  const leaked = environment
+    .filter((line) => line.includes('/.mount_'))
+    .map((line) => line.split('=', 1)[0]);
+  assert(
+    environment.includes(`APPIMAGE=${fs.realpathSync(app)}`) && leaked.length === 0,
+    'AppImage 경로를 브라우저에 넘기지 않음',
+    leaked,
+  );
+}
 
 const offline = find('offline');
 const hasMpv = Boolean(offline?.before);

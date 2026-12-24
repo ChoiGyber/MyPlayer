@@ -5,10 +5,8 @@ use std::{
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
-use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
-const RELEASE_PAGE: &str = "https://github.com/ChoiGyber/MyPlayer/releases/latest";
 const PROGRESS_EVENT: &str = "update-progress";
 const CHECK_TIMEOUT: Duration = Duration::from_secs(20);
 /// 연결은 유지되지만 데이터가 오지 않는 상태를 이 시간까지만 기다린다.
@@ -140,14 +138,6 @@ pub async fn install_update(
         .install(package)
         .map_err(|error| failed(UpdateError::InstallFailed, &error))?;
     app.restart();
-}
-
-/// 화면에서 주소를 지정할 수 없도록 정해진 페이지만 연다.
-#[tauri::command]
-pub fn open_release_page(app: AppHandle) -> Result<(), String> {
-    app.opener()
-        .open_url(RELEASE_PAGE, None::<&str>)
-        .map_err(|error| error.to_string())
 }
 
 /// 앱이 스스로 교체할 수 있는 방식으로 설치되었는지 확인한다.
