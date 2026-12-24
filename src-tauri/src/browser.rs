@@ -102,7 +102,9 @@ fn open_outside_app_image(app_dir: &std::ffi::OsStr, url: &str) -> Result<(), St
                 None => continue,
             };
         }
+        // 작업 폴더도 AppImage 안에 있으므로, 앱이 끝난 뒤에도 남아 있는 폴더로 바꾼다.
         command
+            .current_dir("/")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());

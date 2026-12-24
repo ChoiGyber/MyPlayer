@@ -458,7 +458,10 @@ if (process.platform === 'linux') {
     '버전과 운영체제만 채운 신고 화면 열기',
     { url },
   );
-  const leaked = environment.filter((line) => line.includes('/.mount_'));
+  // 환경 변수의 값은 공개 로그에 남기지 않고 이름만 출력한다.
+  const leaked = environment
+    .filter((line) => line.includes('/.mount_'))
+    .map((line) => line.split('=', 1)[0]);
   assert(environment.length > 0 && leaked.length === 0, 'AppImage 경로를 브라우저에 넘기지 않음', leaked);
 }
 
