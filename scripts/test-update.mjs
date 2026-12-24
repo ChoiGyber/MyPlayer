@@ -81,6 +81,8 @@ const platforms = {
       return {
         app: path.join(directory, 'squashfs-root', 'usr', 'bin', NAME),
         dataDir: path.join(data, APP_ID),
+        // AppImage용으로 만든 앱은 이 폴더를 기준으로 웹뷰 파일을 찾는다.
+        cwd: path.join(directory, 'squashfs-root', 'usr'),
         env: { XDG_DATA_HOME: data, APPIMAGE: file, APPDIR: path.join(directory, 'other') },
       };
     },
@@ -377,8 +379,9 @@ fs.rmSync(dataDir, { recursive: true, force: true });
 fs.mkdirSync(dataDir, { recursive: true });
 
 const server = await serve(newPackage);
-const start = (file, env) =>
+const start = (file, { env, cwd } = {}) =>
   spawn(file, [], {
+    cwd,
     stdio: 'inherit',
     detached: process.platform !== 'win32',
     env: { ...process.env, ...env },
@@ -386,7 +389,7 @@ const start = (file, env) =>
 
 if (platform.copy) {
   const copy = platform.copy(oldPackage, path.join(work, 'copy'));
-  start(copy.app, copy.env);
+  start(copy.app, copy);
   const available = await waitForEvent(copy.dataDir, (item) => item.event === 'available', 60_000);
   assert(
     available?.action === 'Open download page',
