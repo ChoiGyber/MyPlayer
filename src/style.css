@@ -486,6 +486,64 @@ button {
   font-size: 0.9rem;
 }
 
+.titlebar-button.has-update {
+  color: #0d1117;
+  background: linear-gradient(135deg, #f7c66c 0%, #f67e4b 100%);
+}
+
+.update-version,
+.update-message {
+  margin: 12px 0 0;
+  color: rgba(232, 237, 242, 0.68);
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
+.update-message {
+  color: #f4efe8;
+}
+
+.update-notes {
+  max-height: 220px;
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border-radius: 14px;
+  color: rgba(232, 237, 242, 0.8);
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.update-progress {
+  width: 100%;
+  margin-top: 14px;
+  accent-color: #f7c66c;
+}
+
+.update-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+.update-actions .primary-button:disabled {
+  opacity: 0.5;
+}
+
+.update-auto {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  color: rgba(232, 237, 242, 0.8);
+  font-size: 0.92rem;
+  cursor: pointer;
+}
+
 .control-topline,
 .control-row,
 .timeline-meta,

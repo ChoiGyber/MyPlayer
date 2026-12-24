@@ -84,12 +84,16 @@ pub struct AppSettings {
     language: String,
     is_first_run: bool,
     data_dir: String,
+    version: String,
+    auto_update_check: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PersistedSettings {
     language: Option<String>,
+    /// 사용자가 동의한 경우에만 시작할 때 업데이트를 확인한다.
+    auto_update_check: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -196,12 +200,20 @@ pub fn set_app_language<R: Runtime>(
     language: String,
 ) -> CommandResult<AppSettings> {
     let language = normalize_language(&language)?;
-    persist_app_settings(
-        &app,
-        &PersistedSettings {
-            language: Some(language),
-        },
-    )?;
+    let mut settings = load_persisted_settings()?;
+    settings.language = Some(language);
+    persist_app_settings(&app, &settings)?;
+    load_app_settings(&app)
+}
+
+#[tauri::command]
+pub fn set_auto_update_check<R: Runtime>(
+    app: AppHandle<R>,
+    enabled: bool,
+) -> CommandResult<AppSettings> {
+    let mut settings = load_persisted_settings()?;
+    settings.auto_update_check = Some(enabled);
+    persist_app_settings(&app, &settings)?;
     load_app_settings(&app)
 }
 
@@ -350,22 +362,26 @@ fn lookup_resume_position(path: &str) -> Option<f64> {
         .map(|item| item.seconds)
 }
 
-fn load_app_settings<R: Runtime>(_app: &AppHandle<R>) -> CommandResult<AppSettings> {
-    let data_dir = data_dir()?;
-    let settings_path = data_dir.join(SETTINGS_FILE);
-    let is_first_run = !settings_path.exists();
+fn load_persisted_settings() -> CommandResult<PersistedSettings> {
+    let path = settings_path()?;
+    if !path.exists() {
+        return Ok(PersistedSettings::default());
+    }
 
-    let persisted = if settings_path.exists() {
-        let raw = fs::read(&settings_path).map_err(|error| error.to_string())?;
-        serde_json::from_slice::<PersistedSettings>(&raw).unwrap_or_default()
-    } else {
-        PersistedSettings::default()
-    };
+    let raw = fs::read(&path).map_err(|error| error.to_string())?;
+    Ok(serde_json::from_slice(&raw).unwrap_or_default())
+}
+
+fn load_app_settings<R: Runtime>(app: &AppHandle<R>) -> CommandResult<AppSettings> {
+    let persisted = load_persisted_settings()?;
 
     Ok(AppSettings {
+        // 언어를 고르기 전에 다른 설정이 먼저 저장되어도 첫 실행 화면을 보여준다.
+        is_first_run: persisted.language.is_none(),
         language: persisted.language.unwrap_or_else(|| "ko".to_string()),
-        is_first_run,
-        data_dir: display_path(&data_dir),
+        data_dir: display_path(&data_dir()?),
+        version: app.package_info().version.to_string(),
+        auto_update_check: persisted.auto_update_check.unwrap_or(false),
     })
 }
 
