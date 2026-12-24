@@ -1,6 +1,6 @@
 # MyPlayer 작업기억
 
-마지막 갱신: 2026-12-24
+마지막 갱신: 2026-12-25
 
 ## 읽는 법 (시작할 때는 시작점만)
 
@@ -9,28 +9,29 @@
 - 분류: T 할 일, H 한 일, R 저장소, B 빌드와 환경, D 사용자 결정 대기, P 사용자가 정한 방향, W 지켜보는 것, U 확인하지 못한 것, M 작업 방식
 - 공개 저장소이므로 이메일, 사용자 폴더 경로, Mac 접속 정보, 키와 비밀번호는 이 파일에 적지 않는다.
 
-## 시작점 (2026-12-24)
+## 시작점 (2026-12-25)
 
-- 상태: #5(앱 내 업데이트)는 PR #9(브랜치 `feat/5-in-app-update`)로 병합한다. 병합 여부는 `gh pr view 9`로 확인한다. 릴리즈와 태그는 아직 없다.
-- 1순위: PR #9가 열려 있으면 병합(T01의 3번부터), 병합되었으면 첫 릴리즈(T02)
+- 상태: #5(앱 내 업데이트)는 병합했고, #6(문제 신고)은 PR #11로 병합한다. 병합 여부는 `gh pr view 11`로 확인한다. 릴리즈와 태그는 아직 없다.
+- 1순위: PR #11이 열려 있으면 병합(T03), 병합되었으면 첫 릴리즈(T02). 릴리즈 전에 작은 창 문제(#10, T05)를 먼저 고칠지 사용자에게 묻는다.
+- 사용자 작업 대기: macOS 서명과 공증은 사용자가 Mac의 터미널에서 직접 실행해야 한다(D02).
 - 서명용 개인 키는 `~/.tauri/myplayer-update.key`에 있다. 내용은 읽지 않는다.
-- 그다음: #6 앱 안에서 문제 신고(T03)
 - 알아 둘 것: 커밋 전에 `node scripts/check-upload.mjs origin/main`을 실행한다(P01). macOS 작업은 사용자의 Mac에서 한다(P03).
 
 ## 지도
 
 **T 할 일·진행 중**
-- T01 #5 공개 키 등록부터 PR #9 병합까지
+- T01 (끝) #5 공개 키 등록부터 PR #9 병합까지
 - T02 첫 릴리즈(버전, 태그, macOS 공증, 초안, 공개)
-- T03 #6 앱 안에서 문제 신고
+- T03 #6 앱 안에서 문제 신고(PR #11)
 - T04 병합이 끝난 작업 폴더와 브랜치 정리
-- T05 창이 작을 때 최근 파일과 자막 목록이 가려지는 문제
+- T05 #10 창이 작을 때 최근 파일, 자막 목록, 오류 안내가 가려지는 문제
 
 **H 한 일 기록**
 - H01 (끝) #1 플레이어 보안 강화
 - H02 (끝) #2 macOS와 Linux 지원
 - H03 (끝) #3 릴리즈 빌드와 업로드 검사
-- H04 #5 업데이트 기능 구현과 시험 결과
+- H04 (끝) #5 업데이트 기능 구현과 시험 결과
+- H05 #6 문제 신고 기능 구현과 시험 결과
 
 **R 저장소**
 - R01 브랜치, 이슈, PR 규칙
@@ -53,7 +54,7 @@
 
 **W 지켜보는 것**
 - W01 업데이트 창이 한 번 닫혀 있던 현상
-- W02 Linux CI의 패키지 설치 정지
+- W02 Linux CI의 패키지 설치 지연
 
 **U 실제로 확인하지 못한 것**
 - U01 첫 릴리즈에서 확인할 항목
@@ -71,8 +72,8 @@
 
 1. (끝) `~/.tauri/myplayer-update.key.pub`의 내용만 읽어 `src-tauri/tauri.conf.json`의 `plugins.updater.pubkey`에 넣는다.
 2. (끝) 업로드 검사와 Rust 테스트를 실행하고 커밋, push한 뒤 CI 결과를 확인한다.
-3. PR #9의 본문에서 병합 금지 안내를 지우고 초안 상태를 해제한다. 이슈 #5의 상태 라벨을 `status:review`로 바꾼다.
-4. 사용자의 승인을 받은 뒤 merge commit으로 병합하고, main의 CI를 확인한 다음 #5를 닫는다.
+3. (끝) PR #9의 본문에서 병합 금지 안내를 지우고 초안 상태를 해제한다. 이슈 #5의 상태 라벨을 `status:review`로 바꾼다.
+4. (끝) 사용자의 승인을 받은 뒤 merge commit으로 병합하고, main의 CI를 확인한 다음 #5를 닫는다.
 5. main의 CI가 실패하면 로그를 먼저 확인한다. 설치 단계의 정지(W02)처럼 일시적인 장애이면 다시 실행하고, 코드 문제이면 merge commit을 `git revert -m 1`로 되돌린다.
 
 ### T02
@@ -86,23 +87,22 @@
 6. 초안의 파일을 내려받아 설치와 실행을 확인한다. 공개는 사용자가 직접 한다.
 
 ### T03
-#6 앱 안에서 문제 신고(`status:open`, 아직 착수하지 않음)
+#6 앱 안에서 문제 신고. 구현과 시험이 끝났고 PR #11로 병합한다. 사용자가 병합까지 진행하는 것을 승인했다(2026-12-25).
 
-- 버튼을 누르면 앱 버전과 운영체제 정보가 채워진 GitHub 이슈 작성 화면을 브라우저로 연다. 제출은 사용자가 직접 한다.
-- 토큰, 파일 이름, 폴더 경로, 사용자 이름, 재생 기록은 넣지 않는다. 개인정보가 없는 것을 테스트로 확인한다.
-- 열 수 있는 주소는 이 저장소로 제한한다. `update.rs`의 `open_release_page`가 고정 주소만 여는 방식을 참고한다.
-- 이슈 양식과 `SECURITY.md`를 추가한다.
+- 병합한 뒤 `https://github.com/ChoiGyber/MyPlayer/issues/new?template=bug_report.yml&version=0.0.1&os=test`를 열어 두 항목이 채워지는지 확인한다. 양식 파일은 main에 있어야 적용된다.
+- main의 CI가 통과하면 #6을 닫는다. 확인 결과는 #6의 마지막 코멘트에 남긴다.
 
 ### T04
-병합이 끝난 작업 폴더 정리. 아직 사용자에게 묻지 않았다.
+병합이 끝난 작업 폴더와 브랜치 정리. #1, #2, #3, #5의 작업 폴더와 로컬 브랜치는 정리했다.
 
-- `.issue/worktrees/3-release-pipeline`과 로컬 브랜치 `feat/3-release-pipeline`
-- 원격 브랜치 `feat/1-player-security-hardening`, `feat/2-macos-linux-support`, `feat/3-release-pipeline`
+- `.issue/worktrees/6-report-problem`은 PR #11을 병합한 뒤 정리한다.
+- 원격 브랜치 `feat/1-player-security-hardening`, `feat/2-macos-linux-support`, `feat/3-release-pipeline`, `feat/5-in-app-update`가 남아 있다. 지울지는 아직 사용자에게 묻지 않았다.
 
 ### T05
-창이 작을 때 최근 파일과 자막 목록이 가려지는 문제. 이슈는 아직 등록하지 않았다.
+#10 창이 작을 때 최근 파일, 자막 목록, 오류 안내가 가려지는 문제(`status:open`)
 
-- 최소 창 크기(1100×760)에서는 두 목록이 영상 영역 아래로 배치되는데, 고정된 재생 조작부에 가려지고 화면을 스크롤할 수 없다.
+- 창 너비가 1240px 이하이면 두 목록이 영상 영역 아래로 배치되는데, 고정된 재생 조작부에 가려지고 화면을 스크롤할 수 없다.
+- 최소 창 크기(1100×760)에서는 오류 안내 문구(`.error-banner`)도 재생 조작부 뒤에 가려진다.
 - 기본 창 크기(1440×920)에서는 정상이다. #5 이전부터 있던 문제이다.
 
 ## H 한 일 기록
@@ -125,6 +125,15 @@
 - 고친 뒤 같은 시험에 연결 실패, 최신 버전, 멈춘 내려받기, 설치되지 않은 복사본을 추가하여 다시 확인했다(`f43af3f`, Actions run 51562441758). 결과는 리포트에 있다.
 - 리포트: https://github.com/ChoiGyber/MyPlayer/issues/5#issuecomment-8021979449
 - 릴리즈가 없는 동안 앱에 "확인하지 못했습니다" 안내가 나오는 것은 정상이다.
+- PR #9로 병합했다(main `457f4ea`).
+
+### H05
+#6 문제 신고 기능 구현과 시험 결과
+
+- '문제 신고' 버튼은 앱 버전과 운영체제만 채운 GitHub 이슈 양식을 브라우저로 연다. 주소는 `src-tauri/src/browser.rs`에서만 정하고, 화면에서는 지정할 수 없다.
+- Windows는 실제 Chrome에서, macOS는 브라우저를 여는 명령에 전달된 주소로, Linux AppImage는 브라우저 대신 실행한 기록용 프로그램으로 확인했다(`1013d9b`, Actions run 51618909711). 리포트는 #6의 코멘트에 있다.
+- Linux AppImage는 내부 라이브러리 경로와 작업 폴더를 브라우저에 넘기므로 `browser.rs`에서 제거한다. 사용하는 `open` 라이브러리는 이 처리를 하지 않으므로, AppImage에서는 실행 실패 확인과 다음 프로그램 시도까지 직접 처리한다.
+- GitHub의 비공개 취약점 신고 설정은 사용자의 승인을 받아 켰다(2026-12-25).
 
 ## R 저장소
 
@@ -137,6 +146,7 @@
 - 업데이트: `src-tauri/src/update.rs`, `src/update.ts`, `scripts/test-update.mjs`, `scripts/update-signature.mjs`
 - mpv 실행과 통신: `src-tauri/src/mpv.rs`
 - 설정, 재생 기록, 자막: `src-tauri/src/media.rs`
+- 문제 신고와 브라우저로 여는 주소: `src-tauri/src/browser.rs`, `.github/ISSUE_TEMPLATE/bug_report.yml`, `SECURITY.md`
 - 릴리즈: `scripts/draft-release.mjs`, `scripts/build-macos.sh`, `.github/workflows/release.yml`
 - 검사: `scripts/check-upload.mjs`, `scripts/check-artifacts.mjs`, `scripts/check-version.mjs`
 
@@ -152,6 +162,7 @@
 ### B02
 - 접속 정보는 이 파일이 아니라 Claude 프로젝트 메모리(`macos-uses-own-mac`)에 있다.
 - 검증은 `scripts/verify-macos.sh`, 배포 파일 생성은 `scripts/build-macos.sh`, 배포하지 않는 시험 파일은 `--unsigned`를 붙인다.
+- SSH로 접속하면 Mac의 키체인이 잠겨 있어 공증 정보를 읽을 수 없다. 배포용 빌드는 사용자가 Mac의 터미널에서 직접 실행한다.
 - 빌드 중 SSH 연결이 끊긴 적이 있다. `nohup caffeinate`로 분리해서 실행하고 종료 코드와 로그를 파일로 확인한다.
 
 ### B03
@@ -165,7 +176,6 @@
 업데이트 서명 키 생성. 2026-12-24에 사용자가 만들었고, 공개 키(ID `54F56D8C802FEAA3`)를 앱 설정에 넣었다. 비밀번호로 실제 서명이 되는지는 첫 릴리즈(T02)에서 확인한다. 만들 때 사용한 명령은 다음과 같다.
 
 ```powershell
-cd .issue\worktrees\5-in-app-update
 node node_modules\@tauri-apps\cli\tauri.js signer generate -w "$HOME\.tauri\myplayer-update.key"
 ```
 
@@ -173,7 +183,7 @@ node node_modules\@tauri-apps\cli\tauri.js signer generate -w "$HOME\.tauri\mypl
 - 키 파일과 비밀번호를 다른 곳에도 백업한다. 잃어버리면 기존 사용자에게 업데이트를 보낼 수 없다.
 
 ### D02
-macOS 공증 정보 등록. 사용자가 Mac의 터미널에서 `xcrun notarytool store-credentials myplayer-notary`를 직접 실행한다. 안내했으나 완료 여부는 확인하지 않았다. 첫 릴리즈(T02) 전에 필요하다.
+macOS 공증 정보 등록. 사용자가 Mac의 터미널에서 `xcrun notarytool store-credentials myplayer-notary`를 직접 실행한다. 안내했으나 완료 여부는 확인하지 못했다. SSH에서는 키체인이 잠겨 있기 때문이다. 서명 인증서는 Mac에 있다. 첫 릴리즈(T02) 전에 필요하다.
 
 ## P 사용자가 정한 방향
 
@@ -198,7 +208,7 @@ macOS 작업은 GitHub 서버 대신 사용자의 Mac에서 한다. 공개 저�
 화면 점검 중 업데이트 창이 한 번 닫혀 있었다. 이후 6번은 정상이었고 원인은 확인하지 못했다. 다시 나타나면 `src/update.ts`의 창 닫기 처리를 확인한다.
 
 ### W02
-main CI의 Linux 패키지 설치 단계가 25분 동안 멈춘 적이 한 번 있다. 취소하고 다시 실행하여 통과했다.
+main CI의 Linux 패키지 설치 단계가 25분 동안 멈춘 적이 한 번 있다. 취소하고 다시 실행하여 통과했다. 2026-12-25에도 두 번 반복되어 로그를 확인했다. 멈춘 것이 아니라 Ubuntu 패키지 서버에서 약 134MB를 받는 속도가 크게 떨어진 것이며, 다시 배정하면 보통 33초 만에 끝난다. 계속 반복되면 패키지 캐시나 다른 서버로 재시도하는 방법을 사용자에게 제안한다.
 
 ## U 실제로 확인하지 못한 것
 
@@ -211,7 +221,8 @@ main CI의 Linux 패키지 설치 단계가 25분 동안 멈춘 적이 한 번 �
 
 ### U02
 - macOS에서 mpv 실행 중 업데이트(시험할 때 Mac에 mpv가 설치되어 있지 않았다)
-- 내려받기 페이지 버튼을 눌렀을 때 실제 브라우저가 열리는 것
+- 내려받기 페이지 버튼을 눌렀을 때 실제 브라우저가 열리는 것(같은 코드를 쓰는 신고 버튼은 Windows에서 확인했다)
+- Linux의 실제 데스크톱 브라우저와 Mac의 화면에서 신고 화면이 표시되는 모습
 - Intel Mac에서의 실행
 - 파일 열기 창, 전체 화면, 창 끌기
 - macOS와 Linux에서 영상 창과 자막 화면 조작, Mac의 Cmd+Q 종료
@@ -223,3 +234,7 @@ main CI의 Linux 패키지 설치 단계가 25분 동안 멈춘 적이 한 번 �
 - Git Bash에서 `git show origin/main:.gitignore`처럼 콜론이 들어간 인자는 `MSYS_NO_PATHCONV=1`을 붙인다.
 - `test-update.mjs`의 `frontendDist`는 상대 경로로 지정한다. Windows 절대 경로는 URL로 해석된다.
 - UTF-16은 `Buffer.toString('utf16le')` 대신 `TextDecoder('utf-16le')`로 해석한다. 앞의 방식은 Node를 비정상 종료시킨 적이 있다.
+- `set -e`가 켜진 스크립트의 반복문에서 `grep`은 결과가 없으면 반복을 끝낸다. `|| true`를 붙인다.
+- 공개 저장소의 Actions 로그는 누구나 볼 수 있으므로 환경 변수의 값을 출력하지 않는다.
+- 시험에서 앱을 여러 번 실행하면 실행마다 기록 파일을 나눈다. 앞선 실행의 기록이 남아 있으면 뒤의 실행이 실패해도 통과할 수 있다.
+- 최소 Rust 버전은 `cargo metadata --locked`로 의존성이 요구하는 가장 높은 버전을 확인해서 정한다.
