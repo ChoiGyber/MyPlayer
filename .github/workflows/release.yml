@@ -46,7 +46,7 @@ jobs:
         timeout-minutes: 15
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb libfuse2
 
       - name: Download mpv for Windows
         if: runner.os == 'Windows'
@@ -86,6 +86,17 @@ jobs:
           (cd "$RUNNER_TEMP" && "$APPIMAGE" --appimage-extract > /dev/null)
           node scripts/check-artifacts.mjs "$RUNNER_TEMP/squashfs-root"
           xvfb-run -a node scripts/smoke-test.mjs "$APPIMAGE"
+
+      - name: Update from an old version to a new version
+        run: |
+          mv dist-release release-files
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a node scripts/test-update.mjs
+          else
+            node scripts/test-update.mjs
+          fi
+          rm -rf dist-release
+          mv release-files dist-release
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

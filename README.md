@@ -78,12 +78,26 @@ macOS에서는 Mac에서 `scripts/verify-macos.sh`를 실행하여 같은 항목
 
 세 운영체제용 파일이 모두 준비되어야 릴리즈 초안이 만들어집니다.
 
-1. `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`의 버전을 같게 올리고 `main`에 병합합니다.
+1. `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`의 버전을 같게 올리고, `CHANGELOG.md`에 변경 내용을 적어 `main`에 병합합니다.
 2. `vX.Y.Z` 태그를 올립니다. GitHub Actions가 검사를 거쳐 Windows와 Linux용 설치 파일을 만듭니다.
-3. Mac에서 같은 태그를 받아 `scripts/build-macos.sh`를 실행합니다. 서명과 Apple 공증을 받은 dmg가 `dist-release/`에 생깁니다.
-4. `node scripts/draft-release.mjs vX.Y.Z <dmg 경로>`로 초안을 만들고, 내용을 확인한 뒤 GitHub에서 공개합니다.
+3. Mac에서 같은 태그를 받아 `scripts/build-macos.sh`를 실행합니다. 서명과 Apple 공증을 받은 파일이 `dist-release/`에 생깁니다.
+4. 업데이트 서명 키가 있는 PC에서 `node scripts/draft-release.mjs vX.Y.Z <macOS 파일 폴더>`로 초안을 만들고, 내용을 확인한 뒤 GitHub에서 공개합니다.
 
 `release-test/`로 시작하는 브랜치를 올리면 태그 없이 2번 과정을 시험할 수 있습니다.
+
+### 앱 안의 업데이트
+
+앱의 업데이트 버튼은 가장 최근에 공개한 릴리즈의 `latest.json`을 확인합니다. 앱에 들어 있는 공개 키로 파일의 서명과 버전을 확인하고, 맞지 않으면 설치하지 않습니다.
+
+| 설치 방식 | 업데이트 |
+| --- | --- |
+| Windows 설치 파일, macOS 앱, Linux AppImage | 앱 안에서 설치 |
+| Linux deb, 직접 복사한 폴더 | 새 버전 안내 후 내려받기 페이지 열기 |
+
+- 내려받는 동안 업데이트 창을 닫으면 설치하지 않고 기다립니다. 창을 다시 열어 설치를 시작합니다.
+- 서명용 개인 키는 `~/.tauri/myplayer-update.key`에 보관하며, 저장소와 GitHub Secrets에 올리지 않습니다.
+- 개인 키를 잃어버리면 기존 사용자에게 업데이트를 보낼 수 없으므로 안전한 곳에 백업합니다.
+- `node scripts/test-update.mjs`는 시험용 앱으로 이전 버전에서 새 버전으로의 업데이트를 확인합니다.
 
 Windows 설치 파일에는 코드 서명이 없어 처음 실행할 때 SmartScreen 경고가 나올 수 있습니다. 릴리즈에 포함된 `SHA256SUMS.txt`로 파일을 확인하세요.
 

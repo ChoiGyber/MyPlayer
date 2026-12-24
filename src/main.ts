@@ -5,6 +5,8 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
 
+import { autoUpdateCheckHtml, initUpdate, updateButtonHtml, updateModalHtml } from './update';
+
 type RecentMediaItem = {
   path: string;
   displayName: string;
@@ -39,6 +41,8 @@ type AppSettings = {
   language: Language;
   isFirstRun: boolean;
   dataDir: string;
+  version: string;
+  autoUpdateCheck: boolean;
 };
 
 type MpvStatus = {
@@ -298,7 +302,7 @@ app.innerHTML = `
       <div class="brand" data-tauri-drag-region>
         <div class="brand-mark">MP</div>
         <div class="brand-copy" data-tauri-drag-region>
-          <strong data-tauri-drag-region>MyPlayer <small class="app-version">v0.0.1</small></strong>
+          <strong data-tauri-drag-region>MyPlayer <small class="app-version" id="app-version"></small></strong>
           <span id="brand-subtitle" data-tauri-drag-region>Desktop video player</span>
         </div>
       </div>
@@ -307,6 +311,7 @@ app.innerHTML = `
         <button class="titlebar-button ghost" id="open-shortcuts-top" type="button">단축키</button>
         <button class="titlebar-button ghost" id="open-media-top" type="button">파일 열기</button>
         <button class="titlebar-button ghost" id="toggle-fullscreen-top" type="button">전체화면</button>
+        ${updateButtonHtml}
         <button class="titlebar-button danger" id="close-window" type="button">닫기</button>
       </div>
     </header>
@@ -448,8 +453,10 @@ app.innerHTML = `
             <span>English UI</span>
           </button>
         </div>
+        ${autoUpdateCheckHtml}
       </div>
     </div>
+    ${updateModalHtml}
   </div>
 `;
 
@@ -494,6 +501,23 @@ const muteButton = getRequiredElement<HTMLButtonElement>('toggle-mute');
 const muteIcon = getRequiredElement<HTMLSpanElement>('mute-icon');
 const fullscreenButton = getRequiredElement<HTMLButtonElement>('toggle-fullscreen-top');
 const speedButton = getRequiredElement<HTMLButtonElement>('speed-button');
+const appVersion = getRequiredElement<HTMLElement>('app-version');
+const update = initUpdate({
+  beforeInstall: async () => {
+    await savePlaybackPositionNow();
+    stopPlaybackStatusPolling();
+  },
+  onInstallFailed: async () => {
+    if (!state.mediaPath) return;
+    // Windows에서는 설치 프로그램을 실행하기 직전에 mpv를 종료하므로, 이때만 파일을 다시 연다.
+    const status = await invoke<MpvStatus>('mpv_get_status').catch(() => null);
+    if (status?.path) {
+      startPlaybackStatusPolling();
+    } else {
+      await openPreparedMedia(state.mediaPath);
+    }
+  },
+});
 
 const controls = {
   toggleLanguage: getRequiredElement<HTMLButtonElement>('toggle-language'),
@@ -532,9 +556,11 @@ function getRequiredElement<T extends HTMLElement>(id: string): T {
 
 async function bootstrap(): Promise<void> {
   state.isFullscreen = false;
+  let shouldCheckForUpdate = false;
   try {
     const settings = await invoke<AppSettings>('get_app_settings');
     applySettings(settings);
+    shouldCheckForUpdate = settings.autoUpdateCheck;
   } catch {
     state.language = 'ko';
   }
@@ -544,6 +570,8 @@ async function bootstrap(): Promise<void> {
   updateUi();
   if (state.isFirstRun) {
     showLanguageModal();
+  } else if (shouldCheckForUpdate) {
+    void update.checkQuietly();
   }
 }
 
@@ -551,6 +579,8 @@ function applySettings(settings: AppSettings): void {
   state.language = settings.language;
   state.isFirstRun = settings.isFirstRun;
   state.portableDataDir = settings.dataDir;
+  appVersion.textContent = `v${settings.version}`;
+  update.applySettings(settings);
   document.documentElement.lang = settings.language === 'ko' ? 'ko' : 'en';
   resetLocalizedIdleState();
 }
