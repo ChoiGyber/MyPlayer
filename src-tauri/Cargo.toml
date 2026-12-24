@@ -6,7 +6,7 @@ authors = ["ChoiGyber"]
 license = "MIT"
 repository = "https://github.com/ChoiGyber/MyPlayer"
 edition = "2021"
-rust-version = "1.92"
+rust-version = "1.94"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

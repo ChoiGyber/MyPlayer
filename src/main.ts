@@ -651,7 +651,10 @@ function bindEvents(): void {
     void handleOpenSubtitleDialog();
   });
 
-  controls.reportProblem.addEventListener('click', () => {
+  controls.reportProblem.addEventListener('click', (event) => {
+    // 앱으로 돌아와 Space를 눌렀을 때 신고 화면이 또 열리지 않게 한다.
+    // 키보드로 누른 경우(detail이 0)에는 포커스를 그대로 둔다.
+    if (event.detail > 0) controls.reportProblem.blur();
     void reportProblem();
   });
 
@@ -964,11 +967,13 @@ async function handleOpenMediaDialog(): Promise<void> {
 
 /** 신고 내용은 Rust에서 정한다. 재생 중인 파일이나 경로는 전달하지 않는다. */
 async function reportProblem(): Promise<void> {
+  const failedMessage = t('reportProblemFailed');
   try {
     await invoke('open_issue_page');
-    state.errorMessage = '';
+    // 다른 오류 안내는 신고 내용에 옮겨 적을 수 있도록 지우지 않는다.
+    if (state.errorMessage === failedMessage) state.errorMessage = '';
   } catch {
-    state.errorMessage = t('reportProblemFailed');
+    state.errorMessage = failedMessage;
   }
   updateUi();
 }

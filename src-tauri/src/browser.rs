@@ -8,14 +8,14 @@ const ISSUE_PAGE: &str = "https://github.com/ChoiGyber/MyPlayer/issues/new";
 const ISSUE_TEMPLATE: &str = "bug_report.yml";
 const MAX_OS_CHARS: usize = 80;
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn open_release_page(app: AppHandle) -> Result<(), String> {
     open_url(&app, RELEASE_PAGE)
 }
 
 /// 앱 버전과 운영체제만 채운 신고 화면을 연다. 제출은 사용자가 내용을 확인한 뒤 직접 한다.
-#[tauri::command]
-pub async fn open_issue_page(app: AppHandle) -> Result<(), String> {
+#[tauri::command(async)]
+pub fn open_issue_page(app: AppHandle) -> Result<(), String> {
     let version = app.package_info().version.to_string();
     open_url(&app, issue_url(&version, &os_description())?.as_str())
 }
@@ -39,7 +39,7 @@ fn os_description() -> String {
         .filter(|character| !character.is_control())
         .take(MAX_OS_CHARS)
         .collect();
-    format!("{name} ({})", std::env::consts::ARCH)
+    format!("{} ({})", name.trim(), std::env::consts::ARCH)
 }
 
 #[cfg(windows)]
@@ -90,8 +90,6 @@ fn open_url(app: &AppHandle, url: &str) -> Result<(), String> {
 /// AppImage가 자신의 라이브러리 경로를 넘기면 시스템 브라우저가 잘못된 라이브러리를 읽는다.
 #[cfg(target_os = "linux")]
 fn open_outside_app_image(app_dir: &std::ffi::OsStr, url: &str) -> Result<(), String> {
-    use std::process::Stdio;
-
     let app_dir = app_dir.to_string_lossy();
     let mut last_error = "no browser launcher was found".to_string();
     for mut command in open::commands(url) {
@@ -103,21 +101,40 @@ fn open_outside_app_image(app_dir: &std::ffi::OsStr, url: &str) -> Result<(), St
             };
         }
         // 작업 폴더도 AppImage 안에 있으므로, 앱이 끝난 뒤에도 남아 있는 폴더로 바꾼다.
-        command
-            .current_dir("/")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        match command.spawn() {
-            Ok(mut child) => {
-                // 브라우저가 열려 있는 동안 끝나지 않을 수 있으므로 기다리지 않는다.
-                std::thread::spawn(move || child.wait());
-                return Ok(());
-            }
+        match launch(command.current_dir("/")) {
+            Ok(()) => return Ok(()),
             Err(error) => last_error = error.to_string(),
         }
     }
     Err(last_error)
+}
+
+/// 곧바로 실패하면 오류를 돌려주어 다음 프로그램으로 열 수 있게 한다.
+/// 잠시 뒤에도 실행 중이면 브라우저를 연 것으로 본다.
+#[cfg(target_os = "linux")]
+fn launch(command: &mut std::process::Command) -> std::io::Result<()> {
+    use std::os::unix::process::CommandExt;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // 앱을 실행한 터미널에서 Ctrl+C를 눌러도 브라우저가 함께 끝나지 않게 한다.
+        .process_group(0)
+        .spawn()?;
+
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(1) {
+        match child.try_wait()? {
+            Some(status) if status.success() => return Ok(()),
+            Some(status) => return Err(std::io::Error::other(status.to_string())),
+            None => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+    std::thread::spawn(move || child.wait());
+    Ok(())
 }
 
 /// 값에서 AppImage 안의 경로를 뺀 나머지. 뺄 경로가 없으면 `None`이다.
@@ -160,19 +177,56 @@ mod tests {
     }
 
     #[test]
+    fn os_description_has_only_the_name_version_and_cpu() {
+        let expected = if cfg!(windows) {
+            r"^Windows (10|11|Server) build \d+ \(\w+\)$"
+        } else if cfg!(target_os = "macos") {
+            r"^macOS \d+(\.\d+)* \(\w+\)$"
+        } else {
+            // 배포판마다 이름의 형식이 다르다. (예: Ubuntu 24.04.1 LTS, Debian GNU/Linux 12)
+            r"^\S.* \(\w+\)$"
+        };
+        let description = os_description();
+        assert!(
+            regex::Regex::new(expected).unwrap().is_match(&description),
+            "{description}"
+        );
+        assert!(description.chars().count() < 2 * MAX_OS_CHARS);
+    }
+
+    #[test]
     fn os_description_has_no_personal_information() {
         let description = os_description();
-        assert!(description.ends_with(&format!("({})", std::env::consts::ARCH)));
-        assert!(description
-            .chars()
-            .any(|character| character.is_ascii_digit()));
-        assert!(description.len() < 2 * MAX_OS_CHARS);
-
         for name in ["HOME", "USERPROFILE", "COMPUTERNAME", "HOSTNAME"] {
             if let Ok(value) = std::env::var(name) {
                 assert!(value.is_empty() || !description.contains(&value), "{name}");
             }
         }
+        for name in ["USER", "USERNAME"] {
+            if let Ok(value) = std::env::var(name) {
+                let mut words = description.split([' ', '(', ')']);
+                assert!(
+                    value.is_empty() || words.all(|word| word != value),
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_launchers_that_fail_right_away_are_reported() {
+        use std::process::Command;
+        use std::time::{Duration, Instant};
+
+        assert!(launch(&mut Command::new("false")).is_err());
+        assert!(launch(&mut Command::new("/nonexistent/xdg-open")).is_err());
+        assert!(launch(&mut Command::new("true")).is_ok());
+
+        // 브라우저가 열려 있는 동안 끝나지 않는 프로그램은 기다리지 않는다.
+        let started = Instant::now();
+        assert!(launch(Command::new("sleep").arg("5")).is_ok());
+        assert!(started.elapsed() < Duration::from_secs(3));
     }
 
     #[test]

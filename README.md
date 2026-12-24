@@ -11,7 +11,7 @@ mpv 기반 데스크톱 미디어 플레이어. Tauri 2 + Vite + TypeScript로 �
 ## 요구 사항
 
 - Node.js 18+
-- Rust (`rustup`, edition 2021, 1.92 이상)
+- Rust (`rustup`, edition 2021, 1.94 이상)
 - mpv — 운영체제별 준비 방법은 [mpv 준비](#mpv-준비) 참고
 - Linux: [Tauri 시스템 의존성](https://v2.tauri.app/start/prerequisites/#linux) (`libwebkit2gtk-4.1-dev` 등)
 
