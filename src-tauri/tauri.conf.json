@@ -57,7 +57,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDU0RjU2RDhDODAyRkVBQTMKUldTajZpK0FqRzMxVkN1Tm1CNUd4UnpkZEJUOGxERVhNTVRFL2NoUlJnR0lMcHZDQW9lanNrWVgK",
       "endpoints": [
         "https://github.com/ChoiGyber/MyPlayer/releases/latest/download/latest.json"
       ],

@@ -12,10 +12,8 @@
 ## 시작점 (2026-12-24)
 
 - 상태: 브랜치 `feat/5-in-app-update`(작업 폴더 `.issue/worktrees/5-in-app-update`), PR #9는 **초안**. 릴리즈와 태그는 아직 없다. 열린 이슈는 #5, #6이다.
-- 1순위: #5(앱 내 업데이트) 병합. 구현과 세 운영체제 시험은 끝났고, `src-tauri/tauri.conf.json`의 `plugins.updater.pubkey`가 비어 있는 것만 남았다. 순서는 T01.
-- 사용자 작업 대기: 업데이트 서명 키 생성. 사용자가 비밀번호를 직접 입력해야 하므로 대신 실행하지 않는다(D01).
-  - 먼저 확인할 것: `~/.tauri/myplayer-update.key.pub` 파일이 있는지. 있으면 T01을 바로 진행한다.
-  - 개인 키(`myplayer-update.key`)의 내용은 읽지 않는다. 같은 폴더에 있는 다른 이름의 키는 이 프로젝트의 키가 아니다.
+- 1순위: #5(앱 내 업데이트) 병합. 구현, 세 운영체제 시험, 공개 키 등록이 끝났다. 남은 순서는 T01의 3번부터다.
+- 서명용 개인 키는 `~/.tauri/myplayer-update.key`에 있다. 내용은 읽지 않는다. 같은 폴더에 있는 다른 이름의 키는 이 프로젝트의 키가 아니다.
 - 그다음: 첫 릴리즈(T02), #6 앱 안에서 문제 신고(T03)
 - 알아 둘 것: 커밋 전에 `node scripts/check-upload.mjs origin/main`을 실행한다(P01). macOS 작업은 사용자의 Mac에서 한다(P03).
 
@@ -43,7 +41,7 @@
 - B03 GitHub Actions 구성
 
 **D 사용자 결정·작업 대기**
-- D01 업데이트 서명 키 생성
+- D01 (끝) 업데이트 서명 키 생성
 - D02 macOS 공증 정보 등록
 
 **P 사용자가 정한 방향**
@@ -70,8 +68,8 @@
 ### T01
 #5 공개 키 등록부터 PR #9 병합까지
 
-1. `~/.tauri/myplayer-update.key.pub`의 내용만 읽어 `src-tauri/tauri.conf.json`의 `plugins.updater.pubkey`에 넣는다.
-2. 업로드 검사와 Rust 테스트를 실행하고 커밋, push한 뒤 CI 결과를 확인한다.
+1. (끝) `~/.tauri/myplayer-update.key.pub`의 내용만 읽어 `src-tauri/tauri.conf.json`의 `plugins.updater.pubkey`에 넣는다.
+2. (끝) 업로드 검사와 Rust 테스트를 실행하고 커밋, push한 뒤 CI 결과를 확인한다.
 3. PR #9의 본문에서 병합 금지 안내를 지우고 초안 상태를 해제한다. 이슈 #5의 상태 라벨을 `status:review`로 바꾼다.
 4. 사용자의 승인을 받은 뒤 merge commit으로 병합하고, main의 CI를 확인한 다음 #5를 닫는다.
 
@@ -155,7 +153,7 @@
 ## D 사용자 결정·작업 대기
 
 ### D01
-업데이트 서명 키 생성. 2026-12-24에 안내했고 아직 만들지 않은 상태다. 사용자가 별도의 PowerShell 창을 열어 저장소의 메인 폴더에서 실행한다.
+업데이트 서명 키 생성. 2026-12-24에 사용자가 만들었고, 공개 키(ID `54F56D8C802FEAA3`)를 앱 설정에 넣었다. 비밀번호로 실제 서명이 되는지는 첫 릴리즈(T02)에서 확인한다. 만들 때 사용한 명령은 다음과 같다.
 
 ```powershell
 cd .issue\worktrees\5-in-app-update
