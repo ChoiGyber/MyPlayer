@@ -42,6 +42,9 @@ struct MpvResponse {
 #[derive(Debug)]
 struct MpvController {
     child: Option<Child>,
+    /// 앱이 강제로 종료되어 이 핸들이 닫히면 Windows가 mpv도 함께 종료한다.
+    #[cfg(windows)]
+    job: Option<std::os::windows::io::OwnedHandle>,
     endpoint: Option<IpcEndpoint>,
     next_request_id: u64,
 }
@@ -50,6 +53,8 @@ impl Default for MpvController {
     fn default() -> Self {
         Self {
             child: None,
+            #[cfg(windows)]
+            job: None,
             endpoint: None,
             next_request_id: 1,
         }
@@ -232,13 +237,20 @@ impl MpvController {
             command.env_remove("LD_LIBRARY_PATH");
         }
 
-        self.child = Some(command.spawn().map_err(|error| {
+        let child = command.spawn().map_err(|error| {
             format!(
                 "mpv를 실행하지 못했습니다: {} ({})",
                 display_path(mpv_path),
                 error
             )
-        })?);
+        })?;
+        #[cfg(windows)]
+        {
+            self.job = end_with_app(&child)
+                .inspect_err(|error| log::warn!("failed to bind mpv to the app: {error}"))
+                .ok();
+        }
+        self.child = Some(child);
         self.endpoint = Some(endpoint);
 
         self.wait_for_ipc()
@@ -456,6 +468,45 @@ impl IpcEndpoint {
     }
 }
 
+/// 앱이 정리 과정 없이 종료되어도 mpv가 남지 않게 한다.
+/// 남은 mpv는 자신의 실행 파일을 잠가서 새 버전의 설치를 막는다.
+#[cfg(windows)]
+fn end_with_app(child: &Child) -> io::Result<std::os::windows::io::OwnedHandle> {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    // SAFETY: 이름과 보안 속성이 없는 새 job을 만들고, 성공한 핸들의 소유권을 가져온다.
+    let job = unsafe {
+        let handle = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+        if handle.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        OwnedHandle::from_raw_handle(handle as _)
+    };
+
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    // SAFETY: 열려 있는 핸들과, 종류에 맞는 구조체의 포인터와 크기를 넘긴다.
+    let succeeded = unsafe {
+        SetInformationJobObject(
+            job.as_raw_handle() as _,
+            JobObjectExtendedLimitInformation,
+            (&raw const limits).cast(),
+            size_of_val(&limits) as u32,
+        ) != 0
+            && AssignProcessToJobObject(job.as_raw_handle() as _, child.as_raw_handle() as _) != 0
+    };
+    if succeeded {
+        Ok(job)
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 fn find_mpv_exe() -> CommandResult<PathBuf> {
     mpv_search_paths()
         .into_iter()
@@ -637,8 +688,17 @@ mod tests {
         assert!((status.current_time - 12.0).abs() < 0.5, "{status:?}");
         assert_eq!((status.volume, status.speed), (35.0, 1.5));
 
-        let _ = mpv.command(json!(["quit"]));
         let mut child = mpv.child.take().unwrap();
+        // 앱이 강제로 종료되면 핸들이 닫히므로, 종료 명령 없이도 mpv가 끝나야 한다.
+        #[cfg(windows)]
+        {
+            drop(mpv.job.take().expect("mpv is not bound to the app"));
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while child.try_wait().unwrap().is_none() {
+                assert!(Instant::now() < deadline, "mpv outlived the app");
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
         let _ = child.kill();
         let _ = child.wait();
         let _ = std::fs::remove_file(&media);

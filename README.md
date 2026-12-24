@@ -94,6 +94,7 @@ macOS에서는 Mac에서 `scripts/verify-macos.sh`를 실행하여 같은 항목
 | Windows 설치 파일, macOS 앱, Linux AppImage | 앱 안에서 설치 |
 | Linux deb, 직접 복사한 폴더 | 새 버전 안내 후 내려받기 페이지 열기 |
 
+- 내려받는 동안 업데이트 창을 닫으면 설치하지 않고 기다립니다. 창을 다시 열어 설치를 시작합니다.
 - 서명용 개인 키는 `~/.tauri/myplayer-update.key`에 보관하며, 저장소와 GitHub Secrets에 올리지 않습니다.
 - 개인 키를 잃어버리면 기존 사용자에게 업데이트를 보낼 수 없으므로 안전한 곳에 백업합니다.
 - `node scripts/test-update.mjs`는 시험용 앱으로 이전 버전에서 새 버전으로의 업데이트를 확인합니다.

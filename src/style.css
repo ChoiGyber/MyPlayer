@@ -524,9 +524,15 @@ button {
   accent-color: #f7c66c;
 }
 
+#update-modal:focus {
+  outline: none;
+}
+
 .update-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  gap: 12px;
   margin-top: 16px;
 }
 

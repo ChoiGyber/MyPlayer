@@ -507,6 +507,16 @@ const update = initUpdate({
     await savePlaybackPositionNow();
     stopPlaybackStatusPolling();
   },
+  onInstallFailed: async () => {
+    if (!state.mediaPath) return;
+    // Windows에서는 설치 프로그램을 실행하기 직전에 mpv를 종료하므로, 이때만 파일을 다시 연다.
+    const status = await invoke<MpvStatus>('mpv_get_status').catch(() => null);
+    if (status?.path) {
+      startPlaybackStatusPolling();
+    } else {
+      await openPreparedMedia(state.mediaPath);
+    }
+  },
 });
 
 const controls = {
