@@ -1,9 +1,22 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "bundle": {
+    "targets": [
+      "nsis"
+    ],
     "resources": {
       "../tools/mpv/mpv.exe": "MyPlayerRuntime/mpv/mpv.exe",
-      "../tools/mpv/*.dll": "MyPlayerRuntime/mpv/"
+      "../tools/mpv/*.dll": "MyPlayerRuntime/mpv/",
+      "../licenses/mpv/*": "MyPlayerRuntime/mpv/"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "Korean",
+          "English"
+        ]
+      }
     }
   }
 }

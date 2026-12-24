@@ -2,8 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main, 'feat/**', 'fix/**', 'chore/**']
+    # release-test/**는 release.yml이 이 검사를 불러서 실행한다.
+    branches: ['**', '!release-test/**']
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -13,6 +15,65 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  security:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    name: security
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Install scanners
+        env:
+          GITLEAKS_URL: https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          AUDIT_URL: https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz
+          AUDIT_SHA256: b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o gitleaks.tgz "$GITLEAKS_URL"
+          curl -fsSL --retry 3 -o audit.tgz "$AUDIT_URL"
+          printf '%s  %s\n' "$GITLEAKS_SHA256" gitleaks.tgz "$AUDIT_SHA256" audit.tgz | sha256sum -c -
+          tar -xzf gitleaks.tgz -C bin gitleaks
+          tar -xzf audit.tgz -C bin --strip-components=1
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Confirm that the scanner blocks a fake key
+        run: |
+          mkdir "$RUNNER_TEMP/fake"
+          echo "token = ghp_$(openssl rand -hex 18)" > "$RUNNER_TEMP/fake/config.txt"
+          if gitleaks dir --no-banner --redact "$RUNNER_TEMP/fake"; then
+            echo "::error::비밀 키 검사가 테스트 문자열을 차단하지 못했습니다."
+            exit 1
+          fi
+
+      - name: Scan the whole history for secrets
+        # -m: 충돌을 해결하면서 병합 커밋에만 들어간 내용도 검사한다.
+        run: gitleaks git --no-banner --redact --log-opts="--all --full-history -m" .
+
+      - name: Check for personal information
+        env:
+          BASE: ${{ github.ref == 'refs/heads/main' && github.event.before || 'origin/main' }}
+        run: |
+          git cat-file -e "$BASE^{commit}" 2>/dev/null || BASE=origin/main
+          node scripts/check-upload.mjs "$BASE"
+
+      - name: Audit dependencies
+        run: |
+          npm audit
+          cargo audit --file src-tauri/Cargo.lock
+
   test:
     # 같은 저장소의 PR은 push에서 이미 검사하므로 중복 실행하지 않는다.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
@@ -39,20 +100,15 @@ jobs:
 
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev xvfb mpv
 
       - name: Download mpv for Windows
         if: runner.os == 'Windows'
-        env:
-          MPV_URL: https://github.com/mpv-player/mpv/releases/download/v0.42.0/mpv-v0.42.0-x86_64-pc-windows-msvc.zip
-          MPV_SHA256: 8dd69cbab079086765fa5d873c09513b2834b85d146c1301718a757e8c0595ef
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/mpv.zip" "$MPV_URL"
-          echo "$MPV_SHA256 *$RUNNER_TEMP/mpv.zip" | sha256sum -c -
-          mkdir -p tools/mpv
-          7z x -y -otools/mpv "$RUNNER_TEMP/mpv.zip"
+          scripts/fetch-mpv.sh
           echo "MYPLAYER_TEST_MPV=$(cygpath -m "$PWD/tools/mpv/mpv.exe")" >> "$GITHUB_ENV"
 
       - name: Build frontend

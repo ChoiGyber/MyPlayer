@@ -1,10 +1,10 @@
 [package]
 name = "app"
 version = "0.0.1"
-description = "A Tauri App"
-authors = ["you"]
-license = ""
-repository = ""
+description = "Desktop video player based on mpv"
+authors = ["ChoiGyber"]
+license = "MIT"
+repository = "https://github.com/ChoiGyber/MyPlayer"
 edition = "2021"
 rust-version = "1.77.2"
 

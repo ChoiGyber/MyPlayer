@@ -1,0 +1,13 @@
+mpv
+===
+
+The Windows installer of MyPlayer includes an unmodified build of mpv, which
+runs as a separate program.
+
+  Version:  v0.42.0 (x86_64-pc-windows-msvc)
+  Binary:   https://github.com/mpv-player/mpv/releases/tag/v0.42.0
+  Source:   https://github.com/mpv-player/mpv/tree/v0.42.0
+  License:  GNU General Public License, version 2 or later (LICENSE.GPL)
+
+mpv is Copyright (c) the mpv/MPlayer/mplayer2 projects. It contains FFmpeg and
+other libraries, which are covered by their own licenses.

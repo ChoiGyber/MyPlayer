@@ -17,6 +17,7 @@ tools/
 
 # Packaged installer outputs
 release/
+dist-release/
 
 # Editor directories and files
 .vscode/*
